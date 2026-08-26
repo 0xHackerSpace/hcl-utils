@@ -1,0 +1,67 @@
+# Glossário
+
+## HCL
+
+HashiCorp Configuration Language, formato de configuração processado pela CLI.
+
+## Validação
+
+Verificação de que uma entrada HCL pode ser analisada e atende às regras
+definidas para a ferramenta.
+
+## Síntese
+
+Produção de uma representação derivada a partir de uma ou mais entradas HCL.
+Por padrão, o resultado é escrito como HCL. Também pode ser escrito como JSON
+ou YAML.
+
+## Formato de saída
+
+Formato de serialização do resultado da síntese, escolhido por
+`--output-format`. Os formatos disponíveis são `hcl` (padrão), `json` e `yaml`.
+
+## Formato de entrada
+
+Formato selecionado por `--input-format`, que também define quais extensões são
+descobertas em diretórios: `hcl` usa `*.hcl` e `*.tf`; `json` usa `*.json`; e
+`yaml` usa `*.yaml`.
+
+## Diagnóstico
+
+Erro ou informação de validação associado a uma entrada, incluindo localização
+quando ela estiver disponível.
+
+## Caminho relativo
+
+Parte do caminho de um arquivo abaixo do diretório de entrada. Na síntese em
+lote, é preservado sob o diretório de saída.
+
+## Sobrescrita
+
+Substituição de um arquivo de saída já existente. É bloqueada por padrão e só
+é permitida por `--overwrite`.
+
+## Chave reservada
+
+Chave iniciada por `__`, destinada a representar metadados necessários para
+converter JSON ou YAML em HCL. Seu uso é validado pela CLI.
+
+## Modelo canônico
+
+Representação JSON/YAML para estruturas HCL que usa `__is_block__`,
+`__labels__` e `__expression__`. Atributos de usuário não podem começar por
+`__` nesse modelo.
+
+## Código de saída
+
+Código retornado pela CLI: `0` para sucesso, `1` para erro de entrada ou
+formato e `2` para uso inválido da linha de comando.
+
+## Colisão de destino
+
+Situação em que duas entradas seriam sintetizadas no mesmo caminho de saída.
+É um erro detectado antes da escrita.
+
+## Raiz de entrada
+
+Único arquivo ou diretório informado por `--input` em uma execução da CLI.

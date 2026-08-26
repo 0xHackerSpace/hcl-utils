@@ -163,6 +163,23 @@ def test_file_input_can_target_a_new_directory(tmp_path: Path) -> None:
     assert plans[0].destination == (tmp_path / "new-output/main.json").resolve()
 
 
+def test_tf_output_serializes_hcl_with_tf_extension(tmp_path: Path) -> None:
+    source = tmp_path / "main.tf"
+    source.write_text('name = "value"\n')
+    sources = discover_sources(source, "hcl")
+
+    plans = build_output_plans(
+        sources,
+        [{"name": "value"}],
+        tmp_path / "output",
+        input_is_directory=False,
+        output_format="tf",
+    )
+
+    assert plans[0].destination == (tmp_path / "output/main.tf").resolve()
+    assert 'name = "value"' in plans[0].content
+
+
 def test_directory_input_rejects_a_file_output(tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()

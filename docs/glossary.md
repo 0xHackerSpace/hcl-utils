@@ -18,7 +18,8 @@ ou YAML.
 ## Formato de saída
 
 Formato de serialização do resultado da síntese, escolhido por
-`--output-format`. Os formatos disponíveis são `hcl` (padrão), `json` e `yaml`.
+`--output-format`. Os formatos disponíveis incluem `hcl` (padrão), `json`,
+`yaml` e `tf`. O formato `tf` usa serialização HCL e extensão `.tf`.
 
 ## Formato de entrada
 

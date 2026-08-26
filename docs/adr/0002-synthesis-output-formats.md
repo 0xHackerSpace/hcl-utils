@@ -12,9 +12,10 @@ ou diretório de saída.
 ## Decisão
 
 O formato de saída padrão será HCL. A opção `--output-format` aceitará os
-valores `hcl`, `json` e `yaml`.
+valores `hcl`, `json`, `yaml` e `tf`.
 
 ## Consequências
 
 A CLI manterá uma representação intermediária independente do formato de
-saída. A serialização HCL, JSON e YAML usará essa mesma representação.
+saída. A serialização HCL, JSON, YAML e TF usará essa mesma representação. O
+formato `tf` gera HCL com extensão `.tf`.

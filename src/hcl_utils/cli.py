@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import Sequence
 
 from .core import (
-    FORMATS,
     Diagnostic,
+    INPUT_FORMATS,
     InputError,
+    OUTPUT_FORMATS,
     PublicationError,
     build_output_plans,
     discover_sources,
@@ -43,11 +44,11 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("validate", "synth"):
         command = subcommands.add_parser(name)
         command.add_argument("--input", required=True, type=Path, help="input file or directory")
-        command.add_argument("--input-format", choices=sorted(FORMATS), default="hcl")
+        command.add_argument("--input-format", choices=sorted(INPUT_FORMATS), default="hcl")
         command.add_argument("--diagnostic-format", choices=("text", "json"), default="text")
     synth = subcommands.choices["synth"]
     synth.add_argument("--output", required=True, type=Path, help="output file or directory")
-    synth.add_argument("--output-format", choices=sorted(FORMATS), default="hcl")
+    synth.add_argument("--output-format", choices=sorted(OUTPUT_FORMATS), default="hcl")
     synth.add_argument("--overwrite", action="store_true")
 
     contract = subcommands.add_parser("contract")
@@ -231,8 +232,8 @@ def _synthesize(
 def _add_contract_synthesis_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--input", required=True, type=Path, help="project-relative input path")
     parser.add_argument("--output", required=True, type=Path, help="project-relative output path")
-    parser.add_argument("--input-format", choices=sorted(FORMATS), default="hcl")
-    parser.add_argument("--output-format", choices=sorted(FORMATS), default="hcl")
+    parser.add_argument("--input-format", choices=sorted(INPUT_FORMATS), default="hcl")
+    parser.add_argument("--output-format", choices=sorted(OUTPUT_FORMATS), default="hcl")
     parser.add_argument("--addons", action="append", default=[])
     parser.add_argument("--addons-mode", choices=("batch", "each"), default="batch")
 

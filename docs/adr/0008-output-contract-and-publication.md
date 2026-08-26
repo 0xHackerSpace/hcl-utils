@@ -6,8 +6,8 @@ Aceito.
 
 ## Decisão
 
-- A extensão de cada destino será substituída por `.hcl`, `.json` ou `.yaml`,
-  conforme `--output-format`.
+- A extensão de cada destino será substituída por `.hcl`, `.json`, `.yaml` ou
+  `.tf`, conforme `--output-format`.
 - Colisões entre destinos calculados serão detectadas e causarão falha antes
   de qualquer escrita.
 - JSON e YAML produzidos pela CLI usarão o modelo canônico, permitindo voltar a

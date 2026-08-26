@@ -20,7 +20,9 @@ INPUT_SUFFIXES = {
     "yaml": {".yaml"},
 }
 OUTPUT_SUFFIXES = {"hcl": ".hcl", "json": ".json", "yaml": ".yaml"}
-FORMATS = frozenset(INPUT_SUFFIXES)
+OUTPUT_SUFFIXES["tf"] = ".tf"
+INPUT_FORMATS = frozenset(INPUT_SUFFIXES)
+OUTPUT_FORMATS = frozenset(OUTPUT_SUFFIXES)
 RESERVED_KEYS = frozenset({"__is_block__", "__labels__", "__expression__"})
 NATIVE_HCL_METADATA_KEYS = frozenset({"__is_block__", "__comments__", "__inline_comments__"})
 
@@ -57,7 +59,7 @@ class OutputPlan:
 
 def discover_sources(input_path: Path, input_format: str) -> list[SourceFile]:
     """Find eligible files under one file or directory root without following links."""
-    _check_format(input_format)
+    _check_input_format(input_format)
     if not input_path.exists():
         raise InputError(f"input path does not exist: {input_path}")
 
@@ -90,7 +92,7 @@ def discover_sources(input_path: Path, input_format: str) -> list[SourceFile]:
 
 def parse_document(path: Path, input_format: str) -> dict[str, Any]:
     """Load one document and enforce the map-shaped document contract."""
-    _check_format(input_format)
+    _check_input_format(input_format)
     try:
         if input_format == "hcl":
             with path.open("r", encoding="utf-8") as stream:
@@ -151,9 +153,9 @@ def _validate_value(value: Any, *, path: str) -> None:
 
 def serialize_document(document: dict[str, Any], output_format: str) -> str:
     """Serialize a validated document in the requested output format."""
-    _check_format(output_format)
+    _check_output_format(output_format)
     try:
-        if output_format == "hcl":
+        if output_format in {"hcl", "tf"}:
             content = hcl2.dumps(canonical_to_native_hcl(document))
             # Generated HCL must parse before it is eligible for publication.
             hcl2.loads(content)
@@ -298,7 +300,7 @@ def build_output_plans(
     output_format: str,
 ) -> list[OutputPlan]:
     """Calculate all destinations and contents before changing the filesystem."""
-    _check_format(output_format)
+    _check_output_format(output_format)
     source_list = list(sources)
     document_list = list(documents)
     if len(source_list) != len(document_list):
@@ -355,6 +357,11 @@ def publish(plans: Iterable[OutputPlan], *, overwrite: bool) -> None:
         shutil.rmtree(staging, ignore_errors=True)
 
 
-def _check_format(format_name: str) -> None:
-    if format_name not in FORMATS:
+def _check_input_format(format_name: str) -> None:
+    if format_name not in INPUT_FORMATS:
+        raise ValueError(f"unsupported format: {format_name}")
+
+
+def _check_output_format(format_name: str) -> None:
+    if format_name not in OUTPUT_FORMATS:
         raise ValueError(f"unsupported format: {format_name}")

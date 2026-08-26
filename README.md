@@ -25,8 +25,8 @@ hcl-utils synth --input infra/ --output generated/ --output-format yaml
 ```
 
 Os formatos de entrada disponíveis em `--input-format` são `hcl` (padrão),
-`json` e `yaml`. Os mesmos valores estão disponíveis em `--output-format`, cujo
-padrão também é `hcl`.
+`json` e `yaml`. Os formatos de saída são `hcl` (padrão), `json`, `yaml` e
+`tf`; `tf` usa a serialização HCL com extensão `.tf`.
 
 Por segurança, destinos existentes causam erro. Use `--overwrite` para
 substituir somente os arquivos que seriam gerados nesta execução.

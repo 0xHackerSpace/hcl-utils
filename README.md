@@ -51,3 +51,26 @@ mostrada acima.
 
 Diagnósticos são emitidos em `stderr`; use `--diagnostic-format=json` para uma
 lista JSON apropriada para automação.
+
+## Contratos de síntese
+
+Um contrato salva uma receita de síntese reutilizável no projeto. Crie um com
+caminhos relativos ao diretório do projeto:
+
+```bash
+hcl-utils contract create gerar-yaml \
+  --input assets/hcl \
+  --output assets/output \
+  --output-format yaml
+```
+
+O comando cria `.hcl-utils/contracts/gerar-yaml.yaml`. Liste as receitas e
+execute uma delas de qualquer subdiretório do projeto:
+
+```bash
+hcl-utils contract list
+hcl-utils contract run gerar-yaml
+```
+
+Use `--overwrite` em `contract create` ou `contract run` somente quando quiser
+substituir explicitamente o arquivo de contrato ou seus destinos de saída.

@@ -18,6 +18,15 @@ from .core import (
     parse_document,
     publish,
 )
+from .contracts import (
+    Contract,
+    ContractError,
+    create_contract,
+    find_project_root,
+    list_contracts,
+    load_contract,
+    resolve_contract_path,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,12 +41,30 @@ def build_parser() -> argparse.ArgumentParser:
     synth.add_argument("--output", required=True, type=Path, help="output file or directory")
     synth.add_argument("--output-format", choices=sorted(FORMATS), default="hcl")
     synth.add_argument("--overwrite", action="store_true")
+
+    contract = subcommands.add_parser("contract")
+    contract_commands = contract.add_subparsers(dest="contract_command", required=True)
+    create = contract_commands.add_parser("create")
+    create.add_argument("name")
+    _add_contract_synthesis_arguments(create)
+    create.add_argument("--overwrite", action="store_true")
+    contract_commands.add_parser("list")
+    run = contract_commands.add_parser("run")
+    run.add_argument("name")
+    run.add_argument("--overwrite", action="store_true")
+    run.add_argument("--diagnostic-format", choices=("text", "json"), default="text")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     arguments = parser.parse_args(argv)
+    if arguments.command == "contract":
+        return _run_contract(arguments)
+    return _run_document_command(arguments)
+
+
+def _run_document_command(arguments: argparse.Namespace) -> int:
     diagnostics: list[Diagnostic] = []
     try:
         sources = discover_sources(arguments.input, arguments.input_format)
@@ -65,6 +92,96 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (InputError, PublicationError) as exc:
         _write_diagnostics([Diagnostic(arguments.input, str(exc))], arguments.diagnostic_format)
         return 1
+
+
+def _run_contract(arguments: argparse.Namespace) -> int:
+    try:
+        if arguments.contract_command == "create":
+            project = find_project_root(Path.cwd(), create=True)
+            contract = Contract(
+                arguments.name,
+                arguments.input,
+                arguments.output,
+                arguments.input_format,
+                arguments.output_format,
+            )
+            create_contract(project, contract, overwrite=arguments.overwrite)
+            return 0
+
+        project = find_project_root(Path.cwd())
+        if arguments.contract_command == "list":
+            contracts, errors = list_contracts(project)
+            _write_contract_table(contracts)
+            if errors:
+                _write_diagnostics([Diagnostic(path, message) for path, message in errors], "text")
+                return 1
+            return 0
+
+        contract = load_contract(project, arguments.name)
+        return _synthesize(
+            resolve_contract_path(project, contract.input),
+            contract.input_format,
+            resolve_contract_path(project, contract.output),
+            contract.output_format,
+            arguments.overwrite,
+            arguments.diagnostic_format,
+        )
+    except ContractError as exc:
+        _write_diagnostics([Diagnostic(Path.cwd(), str(exc))], getattr(arguments, "diagnostic_format", "text"))
+        return 1
+
+
+def _synthesize(
+    input_path: Path,
+    input_format: str,
+    output_path: Path,
+    output_format: str,
+    overwrite: bool,
+    diagnostic_format: str,
+) -> int:
+    diagnostics: list[Diagnostic] = []
+    try:
+        sources = discover_sources(input_path, input_format)
+        documents = []
+        for source in sources:
+            try:
+                documents.append(parse_document(source.path, input_format))
+            except InputError as exc:
+                diagnostics.append(Diagnostic(source.path, str(exc)))
+        if diagnostics:
+            _write_diagnostics(diagnostics, diagnostic_format)
+            return 1
+        plans = build_output_plans(
+            sources,
+            documents,
+            output_path,
+            input_is_directory=input_path.is_dir(),
+            output_format=output_format,
+        )
+        publish(plans, overwrite=overwrite)
+        return 0
+    except (InputError, PublicationError) as exc:
+        _write_diagnostics([Diagnostic(input_path, str(exc))], diagnostic_format)
+        return 1
+
+
+def _add_contract_synthesis_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--input", required=True, type=Path, help="project-relative input path")
+    parser.add_argument("--output", required=True, type=Path, help="project-relative output path")
+    parser.add_argument("--input-format", choices=sorted(FORMATS), default="hcl")
+    parser.add_argument("--output-format", choices=sorted(FORMATS), default="hcl")
+
+
+def _write_contract_table(contracts: list[Contract]) -> None:
+    if not contracts:
+        print("Nenhum contrato encontrado.")
+        return
+    rows = [(item.name, item.input.as_posix(), item.output.as_posix(), item.input_format, item.output_format) for item in contracts]
+    headers = ("NAME", "INPUT", "OUTPUT", "INPUT FORMAT", "OUTPUT FORMAT")
+    widths = [max(len(header), *(len(row[index]) for row in rows)) for index, header in enumerate(headers)]
+    print("  ".join(header.ljust(widths[index]) for index, header in enumerate(headers)))
+    for row in rows:
+        print("  ".join(value.ljust(widths[index]) for index, value in enumerate(row)))
 
 
 def _write_diagnostics(diagnostics: list[Diagnostic], diagnostic_format: str) -> None:

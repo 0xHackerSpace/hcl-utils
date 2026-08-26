@@ -65,3 +65,34 @@ Situação em que duas entradas seriam sintetizadas no mesmo caminho de saída.
 ## Raiz de entrada
 
 Único arquivo ou diretório informado por `--input` em uma execução da CLI.
+
+## Contrato
+
+Receita declarativa e reutilizável de síntese, gerenciada pelo grupo de
+comandos `hcl-utils contract`.
+
+## Diretório de contratos
+
+Diretório `.hcl-utils/contracts/` no projeto atual, que armazena um arquivo
+YAML para cada contrato.
+
+## Nome de contrato
+
+Identificador único de um contrato, limitado a letras minúsculas, números e
+hífens (`[a-z0-9-]+`).
+
+## Projeto de contratos
+
+Diretório que contém `.hcl-utils/`. A CLI o localiza procurando do diretório
+atual em direção aos diretórios ancestrais.
+
+## Caminho de contrato
+
+Caminho de entrada ou saída armazenado em uma receita. Deve ser relativo ao
+projeto de contratos.
+
+## Contrato inválido
+
+Arquivo YAML em `.hcl-utils/contracts/` que não atende ao esquema de uma
+receita de síntese. É reportado por `contract list` e impede o status de
+sucesso da listagem.

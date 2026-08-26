@@ -226,3 +226,94 @@ def test_canonical_rejects_unknown_reserved_attribute() -> None:
 def test_canonical_rejects_bad_expression_shape() -> None:
     with pytest.raises(InputError, match="only key"):
         validate_canonical_document({"name": {"__expression__": "var.name", "extra": True}})
+
+
+def test_contract_create_list_and_run_from_subdirectory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "assets/hcl").mkdir(parents=True)
+    (tmp_path / "assets/hcl/main.tf").write_text('name = "value"\n')
+    monkeypatch.chdir(tmp_path)
+
+    assert main(
+        [
+            "contract",
+            "create",
+            "gerar-json",
+            "--input",
+            "assets/hcl",
+            "--output",
+            "assets/output",
+            "--output-format",
+            "json",
+        ]
+    ) == 0
+    contract_file = tmp_path / ".hcl-utils/contracts/gerar-json.yaml"
+    assert contract_file.is_file()
+
+    assert main(["contract", "list"]) == 0
+    assert "gerar-json" in capsys.readouterr().out
+
+    child = tmp_path / "assets/hcl"
+    monkeypatch.chdir(child)
+    assert main(["contract", "run", "gerar-json"]) == 0
+    assert (tmp_path / "assets/output/main.json").is_file()
+
+
+def test_contract_create_rejects_absolute_and_duplicate_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert main(
+        [
+            "contract",
+            "create",
+            "valid-contract",
+            "--input",
+            "input",
+            "--output",
+            "output",
+        ]
+    ) == 0
+    assert main(
+        [
+            "contract",
+            "create",
+            "valid-contract",
+            "--input",
+            "input",
+            "--output",
+            "output",
+        ]
+    ) == 1
+    assert "already exists" in capsys.readouterr().err
+
+    assert main(
+        [
+            "contract",
+            "create",
+            "absolute-path",
+            "--input",
+            str(tmp_path / "input"),
+            "--output",
+            "output",
+        ]
+    ) == 1
+    assert "relative" in capsys.readouterr().err
+
+
+def test_contract_list_reports_invalid_recipes_and_run_reports_missing_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = tmp_path / ".hcl-utils/contracts"
+    directory.mkdir(parents=True)
+    (directory / "bad.yaml").write_text("version: 99\ninput: a\noutput: b\n")
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["contract", "list"]) == 1
+    captured = capsys.readouterr()
+    assert "version must be 1" in captured.err
+
+    assert main(["contract", "run", "missing", "--diagnostic-format", "json"]) == 1
+    errors = __import__("json").loads(capsys.readouterr().err)
+    assert errors[0]["message"] == "contract not found: missing"

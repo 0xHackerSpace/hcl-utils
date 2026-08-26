@@ -139,6 +139,14 @@ def test_hcl_input_rejects_reserved_attribute() -> None:
         native_hcl_to_canonical(hcl2.loads('__private = "value"'))
 
 
+def test_hcl_input_ignores_python_hcl2_comment_metadata() -> None:
+    import hcl2
+
+    document = native_hcl_to_canonical(hcl2.loads('# backend settings\nname = "value"\n'))
+
+    assert document == {"name": "value"}
+
+
 def test_file_input_can_target_a_new_directory(tmp_path: Path) -> None:
     source = tmp_path / "main.tf"
     source.write_text('name = "value"\n')

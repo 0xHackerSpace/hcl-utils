@@ -22,6 +22,7 @@ INPUT_SUFFIXES = {
 OUTPUT_SUFFIXES = {"hcl": ".hcl", "json": ".json", "yaml": ".yaml"}
 FORMATS = frozenset(INPUT_SUFFIXES)
 RESERVED_KEYS = frozenset({"__is_block__", "__labels__", "__expression__"})
+NATIVE_HCL_METADATA_KEYS = frozenset({"__is_block__", "__comments__", "__inline_comments__"})
 
 
 class InputError(Exception):
@@ -177,7 +178,7 @@ def native_hcl_to_canonical(value: Any) -> Any:
     for key, child in value.items():
         if _is_native_block_list(child):
             result[key] = [_native_block_to_canonical(block) for block in child]
-        elif key == "__is_block__":
+        elif key in NATIVE_HCL_METADATA_KEYS:
             continue
         elif key.startswith("__"):
             raise InputError(f"attributes starting with '__' are reserved: {key}")
@@ -201,7 +202,7 @@ def _native_block_to_canonical(value: dict[str, Any]) -> dict[str, Any]:
 
     canonical = {"__is_block__": True, "__labels__": labels}
     for key, child in body.items():
-        if key == "__is_block__":
+        if key in NATIVE_HCL_METADATA_KEYS:
             continue
         if key.startswith("__"):
             raise InputError(f"attributes starting with '__' are reserved: {key}")

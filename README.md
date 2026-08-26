@@ -74,3 +74,25 @@ hcl-utils contract run gerar-yaml
 
 Use `--overwrite` em `contract create` ou `contract run` somente quando quiser
 substituir explicitamente o arquivo de contrato ou seus destinos de saída.
+
+## Addons de contratos
+
+Addons são módulos Python locais executados entre a leitura da entrada e a
+escrita da saída. Crie um esqueleto e associe-o a uma receita:
+
+```bash
+hcl-utils addons create adicionar-metadado
+
+hcl-utils contract create gerar-json \
+  --input assets/hcl \
+  --output assets/output \
+  --output-format json \
+  --addons adicionar-metadado \
+  --addons-mode each
+```
+
+O arquivo fica em `.hcl-utils/addons/adicionar-metadado.py` e expõe
+`run(data) -> data`. No modo `each`, use `data.document`; no padrão `batch`,
+use `data.documents`. Em ambos os modos, `data.context` expõe os dados
+imutáveis da execução. Addons devem preservar os documentos e seus caminhos,
+podendo alterar somente `document.data`.

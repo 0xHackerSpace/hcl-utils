@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 from .core import FORMATS
+from .addons import validate_addon_name
 
 
 CONTRACT_DIRECTORY = Path(".hcl-utils") / "contracts"
@@ -27,6 +28,8 @@ class Contract:
     output: Path
     input_format: str = "hcl"
     output_format: str = "hcl"
+    addons: tuple[str, ...] = ()
+    addons_mode: str = "batch"
 
     def as_data(self) -> dict[str, object]:
         return {
@@ -35,6 +38,8 @@ class Contract:
             "output": self.output.as_posix(),
             "input_format": self.input_format,
             "output_format": self.output_format,
+            "addons": list(self.addons),
+            "addons_mode": self.addons_mode,
         }
 
 
@@ -100,7 +105,7 @@ def load_contract_file(path: Path, project_root: Path) -> Contract:
     if not isinstance(data, dict):
         raise ContractError("contract must be a YAML object")
 
-    expected = {"version", "input", "output", "input_format", "output_format"}
+    expected = {"version", "input", "output", "input_format", "output_format", "addons", "addons_mode"}
     unknown = set(data).difference(expected)
     if unknown:
         raise ContractError(f"unknown contract fields: {', '.join(sorted(unknown))}")
@@ -112,9 +117,23 @@ def load_contract_file(path: Path, project_root: Path) -> Contract:
         raise ContractError("contract input and output must be strings")
     input_format = data.get("input_format", "hcl")
     output_format = data.get("output_format", "hcl")
+    addons = data.get("addons", [])
+    addons_mode = data.get("addons_mode", "batch")
     if input_format not in FORMATS or output_format not in FORMATS:
         raise ContractError("contract input_format and output_format must be hcl, json, or yaml")
-    contract = Contract(path.stem, Path(input_value), Path(output_value), input_format, output_format)
+    if not isinstance(addons, list) or not all(isinstance(name, str) for name in addons):
+        raise ContractError("contract addons must be a list of strings")
+    if addons_mode not in {"batch", "each"}:
+        raise ContractError("contract addons_mode must be batch or each")
+    contract = Contract(
+        path.stem,
+        Path(input_value),
+        Path(output_value),
+        input_format,
+        output_format,
+        tuple(addons),
+        addons_mode,
+    )
     validate_contract(contract, project_root)
     return contract
 
@@ -126,6 +145,13 @@ def validate_contract(contract: Contract, project_root: Path) -> None:
             raise ContractError(f"contract {label} must be relative to the project")
     if contract.input_format not in FORMATS or contract.output_format not in FORMATS:
         raise ContractError("contract input_format and output_format must be hcl, json, or yaml")
+    if contract.addons_mode not in {"batch", "each"}:
+        raise ContractError("contract addons_mode must be batch or each")
+    try:
+        for addon in contract.addons:
+            validate_addon_name(addon)
+    except Exception as exc:
+        raise ContractError(str(exc)) from exc
 
 
 def resolve_contract_path(project_root: Path, path: Path) -> Path:

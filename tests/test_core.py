@@ -317,3 +317,115 @@ def test_contract_list_reports_invalid_recipes_and_run_reports_missing_contract(
     assert main(["contract", "run", "missing", "--diagnostic-format", "json"]) == 1
     errors = __import__("json").loads(capsys.readouterr().err)
     assert errors[0]["message"] == "contract not found: missing"
+
+
+def test_batch_addon_transforms_all_contract_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "assets/input").mkdir(parents=True)
+    (tmp_path / "assets/input/one.tf").write_text('name = "one"\n')
+    (tmp_path / "assets/input/two.tf").write_text('name = "two"\n')
+    monkeypatch.chdir(tmp_path)
+    assert main(["addons", "create", "add-batch"]) == 0
+    (tmp_path / ".hcl-utils/addons/add-batch.py").write_text(
+        "def run(data):\n"
+        "    for document in data.documents:\n"
+        "        document.data['addon'] = 'batch'\n"
+        "    return data\n"
+    )
+    assert main(
+        [
+            "contract",
+            "create",
+            "batch-contract",
+            "--input",
+            "assets/input",
+            "--output",
+            "assets/output",
+            "--output-format",
+            "json",
+            "--addons",
+            "add-batch",
+        ]
+    ) == 0
+
+    assert main(["contract", "run", "batch-contract"]) == 0
+    assert __import__("json").loads((tmp_path / "assets/output/one.json").read_text())["addon"] == "batch"
+    assert __import__("json").loads((tmp_path / "assets/output/two.json").read_text())["addon"] == "batch"
+
+
+def test_each_addon_receives_one_document_and_preserves_output_mapping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "assets/input").mkdir(parents=True)
+    (tmp_path / "assets/input/main.tf").write_text('name = "value"\n')
+    monkeypatch.chdir(tmp_path)
+    assert main(["addons", "create", "add-each"]) == 0
+    (tmp_path / ".hcl-utils/addons/add-each.py").write_text(
+        "def run(data):\n"
+        "    assert data.documents is None\n"
+        "    data.document.data['relative'] = data.document.relative_path.as_posix()\n"
+        "    return data\n"
+    )
+    assert main(
+        [
+            "contract",
+            "create",
+            "each-contract",
+            "--input",
+            "assets/input",
+            "--output",
+            "assets/output",
+            "--output-format",
+            "json",
+            "--addons",
+            "add-each",
+            "--addons-mode",
+            "each",
+        ]
+    ) == 0
+
+    assert main(["contract", "run", "each-contract"]) == 0
+    document = __import__("json").loads((tmp_path / "assets/output/main.json").read_text())
+    assert document["relative"] == "main.tf"
+
+
+def test_bad_addon_aborts_contract_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "assets/input").mkdir(parents=True)
+    (tmp_path / "assets/input/main.tf").write_text('name = "value"\n')
+    monkeypatch.chdir(tmp_path)
+    assert main(["addons", "create", "bad-return"]) == 0
+    (tmp_path / ".hcl-utils/addons/bad-return.py").write_text("def run(data):\n    return None\n")
+    assert main(
+        [
+            "contract",
+            "create",
+            "bad-contract",
+            "--input",
+            "assets/input",
+            "--output",
+            "assets/output",
+            "--output-format",
+            "json",
+            "--addons",
+            "bad-return",
+        ]
+    ) == 0
+
+    assert main(["contract", "run", "bad-contract"]) == 1
+    assert "must return AddonData" in capsys.readouterr().err
+    assert not (tmp_path / "assets/output/main.json").exists()
+
+
+def test_addons_list_reports_invalid_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directory = tmp_path / ".hcl-utils/addons"
+    directory.mkdir(parents=True)
+    (directory / "no-run.py").write_text("value = 1\n")
+    monkeypatch.chdir(tmp_path)
+
+    assert main(["addons", "list"]) == 1
+    assert "must expose callable run" in capsys.readouterr().err

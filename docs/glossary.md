@@ -96,3 +96,35 @@ projeto de contratos.
 Arquivo YAML em `.hcl-utils/contracts/` que não atende ao esquema de uma
 receita de síntese. É reportado por `contract list` e impede o status de
 sucesso da listagem.
+
+## Addon
+
+Extensão referenciada por nome em `contract.addons`, executada entre a leitura
+da entrada e a escrita da saída de uma síntese. Nesta versão, é código Python
+executável e confiável do projeto.
+
+## Diretório de addons
+
+Diretório `.hcl-utils/addons/` no projeto, contendo um arquivo Python por
+addon.
+
+## Escopo de addons
+
+Modo de execução dos addons de um contrato: `batch` para o lote de documentos
+ou `each` para cada documento individualmente. O padrão é `batch`.
+
+## AddonData
+
+Objeto passado a todo addon. Expõe `context` e, conforme o escopo, `document`
+ou `documents`; o atributo que não se aplica tem valor `None`.
+
+## Contexto de addon
+
+Informações imutáveis sobre a execução, expostas por `AddonData.context`:
+raiz do projeto, nome do contrato, formatos de entrada e saída e escopo de
+addons.
+
+## Addon inválido
+
+Arquivo Python em `.hcl-utils/addons/` que não pode ser carregado ou não expõe
+uma função `run` compatível. Impede o sucesso de uma execução que o referencia.

@@ -18,6 +18,14 @@ from .core import (
     parse_document,
     publish,
 )
+from .addons import (
+    AddonContext,
+    AddonDocument,
+    AddonError,
+    apply_addons,
+    create_addon,
+    list_addons,
+)
 from .contracts import (
     Contract,
     ContractError,
@@ -53,6 +61,13 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("name")
     run.add_argument("--overwrite", action="store_true")
     run.add_argument("--diagnostic-format", choices=("text", "json"), default="text")
+
+    addons = subcommands.add_parser("addons")
+    addon_commands = addons.add_subparsers(dest="addon_command", required=True)
+    addon_create = addon_commands.add_parser("create")
+    addon_create.add_argument("name")
+    addon_create.add_argument("--overwrite", action="store_true")
+    addon_commands.add_parser("list")
     return parser
 
 
@@ -61,6 +76,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     if arguments.command == "contract":
         return _run_contract(arguments)
+    if arguments.command == "addons":
+        return _run_addons(arguments)
     return _run_document_command(arguments)
 
 
@@ -104,6 +121,8 @@ def _run_contract(arguments: argparse.Namespace) -> int:
                 arguments.output,
                 arguments.input_format,
                 arguments.output_format,
+                tuple(arguments.addons),
+                arguments.addons_mode,
             )
             create_contract(project, contract, overwrite=arguments.overwrite)
             return 0
@@ -125,9 +144,32 @@ def _run_contract(arguments: argparse.Namespace) -> int:
             contract.output_format,
             arguments.overwrite,
             arguments.diagnostic_format,
+            project_root=project,
+            contract_name=contract.name,
+            addon_names=contract.addons,
+            addons_mode=contract.addons_mode,
         )
     except ContractError as exc:
         _write_diagnostics([Diagnostic(Path.cwd(), str(exc))], getattr(arguments, "diagnostic_format", "text"))
+        return 1
+
+
+def _run_addons(arguments: argparse.Namespace) -> int:
+    try:
+        if arguments.addon_command == "create":
+            project = find_project_root(Path.cwd(), create=True)
+            create_addon(project, arguments.name, overwrite=arguments.overwrite)
+            return 0
+        project = find_project_root(Path.cwd())
+        addons, errors = list_addons(project)
+        _write_addon_table(addons)
+        if errors:
+            _write_diagnostics([Diagnostic(path, message) for path, message in errors], "text")
+            return 1
+        return 0
+    except (ContractError, AddonError) as exc:
+        path = exc.path if isinstance(exc, AddonError) and exc.path else Path.cwd()
+        _write_diagnostics([Diagnostic(path, str(exc))], "text")
         return 1
 
 
@@ -138,6 +180,11 @@ def _synthesize(
     output_format: str,
     overwrite: bool,
     diagnostic_format: str,
+    *,
+    project_root: Path | None = None,
+    contract_name: str | None = None,
+    addon_names: tuple[str, ...] = (),
+    addons_mode: str = "batch",
 ) -> int:
     diagnostics: list[Diagnostic] = []
     try:
@@ -151,6 +198,21 @@ def _synthesize(
         if diagnostics:
             _write_diagnostics(diagnostics, diagnostic_format)
             return 1
+        if addon_names:
+            if project_root is None or contract_name is None:
+                raise ValueError("addons require a project root and contract name")
+            addon_documents = [
+                AddonDocument(document, source.path, source.relative_path)
+                for source, document in zip(sources, documents)
+            ]
+            context = AddonContext(
+                project_root=project_root,
+                contract_name=contract_name,
+                input_format=input_format,
+                output_format=output_format,
+                addons_mode=addons_mode,
+            )
+            documents = [item.data for item in apply_addons(project_root, context, addon_names, addon_documents)]
         plans = build_output_plans(
             sources,
             documents,
@@ -160,8 +222,9 @@ def _synthesize(
         )
         publish(plans, overwrite=overwrite)
         return 0
-    except (InputError, PublicationError) as exc:
-        _write_diagnostics([Diagnostic(input_path, str(exc))], diagnostic_format)
+    except (InputError, PublicationError, AddonError) as exc:
+        path = exc.path if isinstance(exc, AddonError) and exc.path else input_path
+        _write_diagnostics([Diagnostic(path, str(exc))], diagnostic_format)
         return 1
 
 
@@ -170,6 +233,8 @@ def _add_contract_synthesis_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--output", required=True, type=Path, help="project-relative output path")
     parser.add_argument("--input-format", choices=sorted(FORMATS), default="hcl")
     parser.add_argument("--output-format", choices=sorted(FORMATS), default="hcl")
+    parser.add_argument("--addons", action="append", default=[])
+    parser.add_argument("--addons-mode", choices=("batch", "each"), default="batch")
 
 
 def _write_contract_table(contracts: list[Contract]) -> None:
@@ -182,6 +247,15 @@ def _write_contract_table(contracts: list[Contract]) -> None:
     print("  ".join(header.ljust(widths[index]) for index, header in enumerate(headers)))
     for row in rows:
         print("  ".join(value.ljust(widths[index]) for index, value in enumerate(row)))
+
+
+def _write_addon_table(addons: list[Path]) -> None:
+    if not addons:
+        print("Nenhum addon encontrado.")
+        return
+    print("NAME")
+    for addon in addons:
+        print(addon.stem)
 
 
 def _write_diagnostics(diagnostics: list[Diagnostic], diagnostic_format: str) -> None:

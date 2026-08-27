@@ -30,9 +30,10 @@ class Contract:
     output_format: str = "hcl"
     addons: tuple[str, ...] = ()
     addons_mode: str = "batch"
+    schema: Path | None = None
 
     def as_data(self) -> dict[str, object]:
-        return {
+        data: dict[str, object] = {
             "version": 1,
             "input": self.input.as_posix(),
             "output": self.output.as_posix(),
@@ -41,6 +42,9 @@ class Contract:
             "addons": list(self.addons),
             "addons_mode": self.addons_mode,
         }
+        if self.schema is not None:
+            data["schema"] = self.schema.as_posix()
+        return data
 
 
 def find_project_root(start: Path, *, create: bool = False) -> Path:
@@ -105,7 +109,7 @@ def load_contract_file(path: Path, project_root: Path) -> Contract:
     if not isinstance(data, dict):
         raise ContractError("contract must be a YAML object")
 
-    expected = {"version", "input", "output", "input_format", "output_format", "addons", "addons_mode"}
+    expected = {"version", "input", "output", "input_format", "output_format", "addons", "addons_mode", "schema"}
     unknown = set(data).difference(expected)
     if unknown:
         raise ContractError(f"unknown contract fields: {', '.join(sorted(unknown))}")
@@ -119,12 +123,15 @@ def load_contract_file(path: Path, project_root: Path) -> Contract:
     output_format = data.get("output_format", "hcl")
     addons = data.get("addons", [])
     addons_mode = data.get("addons_mode", "batch")
+    schema = data.get("schema")
     if input_format not in INPUT_FORMATS or output_format not in OUTPUT_FORMATS:
         raise ContractError("contract input_format must be hcl, json, or yaml; output_format also accepts tf")
     if not isinstance(addons, list) or not all(isinstance(name, str) for name in addons):
         raise ContractError("contract addons must be a list of strings")
     if addons_mode not in {"batch", "each"}:
         raise ContractError("contract addons_mode must be batch or each")
+    if schema is not None and not isinstance(schema, str):
+        raise ContractError("contract schema must be a string")
     contract = Contract(
         path.stem,
         Path(input_value),
@@ -133,6 +140,7 @@ def load_contract_file(path: Path, project_root: Path) -> Contract:
         output_format,
         tuple(addons),
         addons_mode,
+        Path(schema) if schema is not None else None,
     )
     validate_contract(contract, project_root)
     return contract
@@ -143,6 +151,10 @@ def validate_contract(contract: Contract, project_root: Path) -> None:
     for label, value in (("input", contract.input), ("output", contract.output)):
         if value.is_absolute() or not _is_within(project_root, project_root / value):
             raise ContractError(f"contract {label} must be relative to the project")
+    if contract.schema is not None and (
+        contract.schema.is_absolute() or not _is_within(project_root, project_root / contract.schema)
+    ):
+        raise ContractError("contract schema must be relative to the project")
     if contract.input_format not in INPUT_FORMATS or contract.output_format not in OUTPUT_FORMATS:
         raise ContractError("contract input_format must be hcl, json, or yaml; output_format also accepts tf")
     if contract.addons_mode not in {"batch", "each"}:

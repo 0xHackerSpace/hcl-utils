@@ -75,6 +75,22 @@ hcl-utils contract run gerar-yaml
 Use `--overwrite` em `contract create` ou `contract run` somente quando quiser
 substituir explicitamente o arquivo de contrato ou seus destinos de saída.
 
+### Schema de entrada
+
+Um contrato pode validar cada documento de entrada antes de executar addons. O
+schema usa JSON Schema Draft 2020-12 e pode ser JSON, YAML ou HCL:
+
+```bash
+hcl-utils contract create gerar-json-validado \
+  --input assets/hcl \
+  --output assets/output \
+  --output-format json \
+  --schema .hcl-utils/schemas/infra.yaml
+```
+
+Uma violação impede a execução de addons e a escrita de qualquer saída. O
+diagnóstico indica o arquivo de entrada e o caminho da propriedade inválida.
+
 ## Addons de contratos
 
 Addons são módulos Python locais executados entre a leitura da entrada e a

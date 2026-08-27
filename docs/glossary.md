@@ -129,3 +129,24 @@ addons.
 
 Arquivo Python em `.hcl-utils/addons/` que não pode ser carregado ou não expõe
 uma função `run` compatível. Impede o sucesso de uma execução que o referencia.
+
+## Schema de contrato
+
+Arquivo referenciado por `contract.schema` que define a estrutura que cada
+entrada deve obedecer. Pode ser escrito em JSON, YAML ou HCL e é validado antes
+dos addons. Suas regras seguem a semântica de JSON Schema.
+
+## Diretório de schemas
+
+Diretório `.hcl-utils/schemas/` no projeto, que armazena schemas JSON Schema
+em JSON, YAML ou HCL.
+
+## Violação de schema
+
+Incompatibilidade entre um documento de entrada e seu JSON Schema. É reportada
+com o arquivo de origem e o caminho da propriedade inválida.
+
+## Formato de schema
+
+Formato inferido pela extensão: JSON (`.json`), YAML (`.yaml` ou `.yml`) ou
+HCL (`.hcl`).

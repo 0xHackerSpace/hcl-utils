@@ -12,6 +12,7 @@ license = { text = "MIT" }
 dependencies = [
   "python-hcl2>=8.1,<9",
   "PyYAML>=6.0,<7",
+  "jsonschema>=4.18,<5",
 ]
 
 [project.scripts]

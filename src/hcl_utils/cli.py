@@ -36,6 +36,7 @@ from .contracts import (
     load_contract,
     resolve_contract_path,
 )
+from .schemas import SchemaError, load_schema, validate_documents
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -124,6 +125,7 @@ def _run_contract(arguments: argparse.Namespace) -> int:
                 arguments.output_format,
                 tuple(arguments.addons),
                 arguments.addons_mode,
+                arguments.schema,
             )
             create_contract(project, contract, overwrite=arguments.overwrite)
             return 0
@@ -149,6 +151,7 @@ def _run_contract(arguments: argparse.Namespace) -> int:
             contract_name=contract.name,
             addon_names=contract.addons,
             addons_mode=contract.addons_mode,
+            schema_path=resolve_contract_path(project, contract.schema) if contract.schema else None,
         )
     except ContractError as exc:
         _write_diagnostics([Diagnostic(Path.cwd(), str(exc))], getattr(arguments, "diagnostic_format", "text"))
@@ -186,6 +189,7 @@ def _synthesize(
     contract_name: str | None = None,
     addon_names: tuple[str, ...] = (),
     addons_mode: str = "batch",
+    schema_path: Path | None = None,
 ) -> int:
     diagnostics: list[Diagnostic] = []
     try:
@@ -199,6 +203,14 @@ def _synthesize(
         if diagnostics:
             _write_diagnostics(diagnostics, diagnostic_format)
             return 1
+        if schema_path is not None:
+            validator = load_schema(schema_path)
+            violations = validate_documents(validator, ((source.path, document) for source, document in zip(sources, documents)))
+            if violations:
+                _write_diagnostics(
+                    [Diagnostic(violation.source, violation.format()) for violation in violations], diagnostic_format
+                )
+                return 1
         if addon_names:
             if project_root is None or contract_name is None:
                 raise ValueError("addons require a project root and contract name")
@@ -223,8 +235,8 @@ def _synthesize(
         )
         publish(plans, overwrite=overwrite)
         return 0
-    except (InputError, PublicationError, AddonError) as exc:
-        path = exc.path if isinstance(exc, AddonError) and exc.path else input_path
+    except (InputError, PublicationError, AddonError, SchemaError) as exc:
+        path = exc.path if isinstance(exc, (AddonError, SchemaError)) and exc.path else input_path
         _write_diagnostics([Diagnostic(path, str(exc))], diagnostic_format)
         return 1
 
@@ -236,6 +248,7 @@ def _add_contract_synthesis_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--output-format", choices=sorted(OUTPUT_FORMATS), default="hcl")
     parser.add_argument("--addons", action="append", default=[])
     parser.add_argument("--addons-mode", choices=("batch", "each"), default="batch")
+    parser.add_argument("--schema", type=Path, help="project-relative JSON Schema path")
 
 
 def _write_contract_table(contracts: list[Contract]) -> None:

@@ -12,6 +12,7 @@ from hcl_utils.core import (
     serialize_document,
     validate_canonical_document,
 )
+from hcl_utils.schemas import load_schema, validate_documents
 
 
 def test_discover_sources_recurses_without_following_symlink(tmp_path: Path) -> None:
@@ -454,3 +455,72 @@ def test_addons_list_reports_invalid_modules(
 
     assert main(["addons", "list"]) == 1
     assert "must expose callable run" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        (
+            "schema.json",
+            '{"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}',
+        ),
+        (
+            "schema.yaml",
+            "type: object\nrequired: [name]\nproperties:\n  name:\n    type: string\n",
+        ),
+        (
+            "schema.hcl",
+            'type = "object"\nrequired = ["name"]\nproperties = { name = { type = "string" } }\n',
+        ),
+    ],
+)
+def test_schema_loads_json_schema_from_all_supported_formats(
+    tmp_path: Path, filename: str, content: str
+) -> None:
+    path = tmp_path / filename
+    path.write_text(content)
+
+    validator = load_schema(path)
+
+    assert validate_documents(validator, [(tmp_path / "valid", {"name": "value"})]) == []
+    violations = validate_documents(validator, [(tmp_path / "invalid", {"name": 3})])
+    assert len(violations) == 1
+    assert violations[0].path == "$.name"
+
+
+def test_contract_schema_blocks_addons_and_output_on_violations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "assets/input").mkdir(parents=True)
+    (tmp_path / "assets/input/main.tf").write_text('wrong = "value"\n')
+    schema_dir = tmp_path / ".hcl-utils/schemas"
+    schema_dir.mkdir(parents=True)
+    (schema_dir / "required-name.yaml").write_text("type: object\nrequired: [name]\n")
+    monkeypatch.chdir(tmp_path)
+    assert main(["addons", "create", "must-not-run"]) == 0
+    sentinel = tmp_path / "addon-ran"
+    (tmp_path / ".hcl-utils/addons/must-not-run.py").write_text(
+        f"from pathlib import Path\n\ndef run(data):\n    Path({str(sentinel)!r}).write_text('ran')\n    return data\n"
+    )
+    assert main(
+        [
+            "contract",
+            "create",
+            "schema-contract",
+            "--input",
+            "assets/input",
+            "--output",
+            "assets/output",
+            "--output-format",
+            "json",
+            "--schema",
+            ".hcl-utils/schemas/required-name.yaml",
+            "--addons",
+            "must-not-run",
+        ]
+    ) == 0
+
+    assert main(["contract", "run", "schema-contract"]) == 1
+    assert "'name' is a required property" in capsys.readouterr().err
+    assert not sentinel.exists()
+    assert not (tmp_path / "assets/output/main.json").exists()

@@ -166,8 +166,9 @@ executa addons nem publica arquivos.
 
 ## Addons de contrato
 
-Addons são módulos Python em `.hcl-utils/addons/`, executados depois do schema
-e antes da saída.
+Addons são programas executáveis em `.hcl-utils/addons/`, executados depois do
+schema e antes da saída. Podem ser escritos em qualquer linguagem: o addon lê
+uma requisição JSON no `stdin` e escreve a requisição transformada no `stdout`.
 
 ### Criar e listar addons
 
@@ -176,22 +177,31 @@ hcl-utils addons create adicionar-origem
 hcl-utils addons list
 ```
 
-Edite `.hcl-utils/addons/adicionar-origem.py` para incluir um atributo em cada
-documento:
+O esqueleto gerado é um script `sh` que devolve a requisição sem alterações e
+documenta o protocolo. Edite `.hcl-utils/addons/adicionar-origem` para incluir
+um atributo em cada documento:
 
 ```python
-from hcl_utils.addons import AddonData
+#!/usr/bin/env python3
+import json
+import sys
 
+data = json.load(sys.stdin)
+for document in data["documents"]:
+    document["data"]["generated_by"] = "hcl-utils"
+json.dump(data, sys.stdout)
+```
 
-def run(data: AddonData) -> AddonData:
-    for document in data.documents:
-        document.data["generated_by"] = "hcl-utils"
-    return data
+O arquivo precisa do bit de execução:
+
+```bash
+chmod +x .hcl-utils/addons/adicionar-origem
 ```
 
 ### Contrato com addon em lote
 
-`batch` é o padrão: o addon recebe todos os documentos em `data.documents`.
+`batch` é o padrão: o addon recebe todos os documentos em `documents` e recebe
+`document` como `null`.
 
 ```bash
 hcl-utils contract create json-com-origem \
@@ -203,7 +213,8 @@ hcl-utils contract create json-com-origem \
 
 ### Contrato com addon por documento
 
-No modo `each`, o addon usa `data.document`.
+No modo `each`, o addon recebe um documento em `document` e `documents` como
+`null`.
 
 ```bash
 hcl-utils contract create json-com-normalizacao \
@@ -214,8 +225,8 @@ hcl-utils contract create json-com-normalizacao \
   --addons-mode each
 ```
 
-Um addon deve retornar `AddonData`, preservar os documentos e seus caminhos, e
-alterar apenas `document.data`.
+Um addon deve devolver a mesma estrutura, preservar `context`, a quantidade de
+documentos, `source` e `relative_path`, e alterar apenas cada `data`.
 
 ## Fluxo completo
 
@@ -239,3 +250,210 @@ O fluxo é:
 ```text
 input -> schema -> addons -> output
 ```
+
+## Casos de uso avançados
+
+Os exemplos abaixo mostram quando schemas e addons são necessários: o schema
+bloqueia estruturas inválidas; o addon aplica regras ou transforma dados já
+válidos; e o contrato torna o fluxo repetível no CI.
+
+### 1. Governança de tags em recursos Terraform
+
+Objetivo: converter JSON canônico para `.tf`, exigindo que exista uma coleção
+de recursos e incluindo tags obrigatórias em todo recurso que já tenha o
+atributo `tags`.
+
+Crie `.hcl-utils/schemas/terraform-resources.yaml`:
+
+```yaml
+type: object
+required: [resource]
+properties:
+  resource:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [__is_block__, __labels__]
+```
+
+Crie o addon:
+
+```bash
+hcl-utils addons create aplicar-tags-governanca
+```
+
+Edite `.hcl-utils/addons/aplicar-tags-governanca` e torne-o executável:
+
+```python
+#!/usr/bin/env python3
+import json
+import sys
+
+REQUIRED_TAGS = {
+    "ManagedBy": "hcl-utils",
+    "Environment": "production",
+}
+
+data = json.load(sys.stdin)
+for document in data["documents"]:
+    for resource in document["data"].get("resource", []):
+        tags = resource.get("tags")
+        if isinstance(tags, dict):
+            for key, value in REQUIRED_TAGS.items():
+                tags.setdefault(key, value)
+json.dump(data, sys.stdout)
+```
+
+```bash
+chmod +x .hcl-utils/addons/aplicar-tags-governanca
+```
+
+Crie e execute o contrato:
+
+```bash
+hcl-utils contract create recursos-com-governanca \
+  --input assets/json \
+  --input-format json \
+  --output assets/terraform-output \
+  --output-format tf \
+  --schema .hcl-utils/schemas/terraform-resources.yaml \
+  --addons aplicar-tags-governanca
+
+hcl-utils contract run recursos-com-governanca
+```
+
+Use este padrão quando a organização precisa garantir atributos mínimos sem
+permitir que arquivos fora da estrutura esperada sejam publicados.
+
+### 2. Normalização de configurações por ambiente
+
+Objetivo: receber vários JSONs de serviços, exigir um nome e um ambiente, e
+normalizar o nome por documento antes de gerar HCL.
+
+Crie `.hcl-utils/schemas/service-config.json`:
+
+```json
+{
+  "type": "object",
+  "required": ["service_name", "environment"],
+  "properties": {
+    "service_name": { "type": "string", "minLength": 3 },
+    "environment": { "enum": ["dev", "staging", "production"] }
+  }
+}
+```
+
+Crie o addon por documento:
+
+```bash
+hcl-utils addons create normalizar-servico
+```
+
+Edite `.hcl-utils/addons/normalizar-servico` e torne-o executável:
+
+```python
+#!/usr/bin/env python3
+import json
+import re
+import sys
+
+data = json.load(sys.stdin)
+document = data["document"]
+name = document["data"]["service_name"].lower().strip()
+document["data"]["service_name"] = re.sub(r"[^a-z0-9-]+", "-", name).strip("-")
+json.dump(data, sys.stdout)
+```
+
+```bash
+chmod +x .hcl-utils/addons/normalizar-servico
+```
+
+Crie e execute o contrato:
+
+```bash
+hcl-utils contract create servicos-normalizados \
+  --input assets/service-json \
+  --input-format json \
+  --output assets/service-hcl \
+  --output-format hcl \
+  --schema .hcl-utils/schemas/service-config.json \
+  --addons normalizar-servico \
+  --addons-mode each
+
+hcl-utils contract run servicos-normalizados
+```
+
+Este modo é útil quando cada arquivo representa uma unidade independente e a
+transformação depende apenas do próprio documento.
+
+### 3. Auditoria de regras de rede antes da síntese
+
+Objetivo: impedir a geração de configurações Terraform se uma regra de rede
+expuser a porta SSH para toda a internet. O schema garante que os campos
+existem; o addon executa a política de segurança sobre o lote.
+
+Crie `.hcl-utils/schemas/network-rules.yaml`:
+
+```yaml
+type: object
+required: [security_rules]
+properties:
+  security_rules:
+    type: array
+    items:
+      type: object
+      required: [port, cidr]
+      properties:
+        port:
+          type: integer
+        cidr:
+          type: string
+```
+
+Crie o addon:
+
+```bash
+hcl-utils addons create bloquear-ssh-publico
+```
+
+Edite `.hcl-utils/addons/bloquear-ssh-publico` e torne-o executável:
+
+```python
+#!/usr/bin/env python3
+import json
+import sys
+
+data = json.load(sys.stdin)
+violations = []
+for document in data["documents"]:
+    for rule in document["data"].get("security_rules", []):
+        if rule["port"] == 22 and rule["cidr"] == "0.0.0.0/0":
+            violations.append(document["relative_path"])
+if violations:
+    print("SSH público não permitido: " + ", ".join(violations), file=sys.stderr)
+    sys.exit(1)
+json.dump(data, sys.stdout)
+```
+
+```bash
+chmod +x .hcl-utils/addons/bloquear-ssh-publico
+```
+
+Crie e execute o contrato:
+
+```bash
+hcl-utils contract create rede-segura \
+  --input assets/network-json \
+  --input-format json \
+  --output assets/network-tf \
+  --output-format tf \
+  --schema .hcl-utils/schemas/network-rules.yaml \
+  --addons bloquear-ssh-publico
+
+hcl-utils contract run rede-segura
+```
+
+Se o schema falhar, o addon não executa. Se o addon encontrar SSH público, ele
+sai com status diferente de zero, a execução falha e nenhum arquivo de saída é
+publicado.

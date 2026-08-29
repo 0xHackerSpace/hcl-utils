@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceito.
+Aceito. Substituída parcialmente pela ADR 0031.
 
 ## Decisão
 

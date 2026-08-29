@@ -1,13 +1,21 @@
 # hcl-utils
 
-CLI Python para validar e sintetizar documentos HCL, JSON e YAML.
+CLI em Go para validar e sintetizar documentos HCL, JSON e YAML.
 
 ## Instalação
 
-Requer Python 3.10 ou superior.
+Requer Go 1.21 ou superior.
 
 ```bash
-pip install .
+go install github.com/0xHackerSpace/hcl-utils/cmd/hcl-utils@latest
+```
+
+Para compilar a partir deste repositório:
+
+```bash
+make build   # gera ./bin/hcl-utils
+make test    # executa a suíte de testes
+make install # instala em $GOBIN (ou $GOPATH/bin)
 ```
 
 ## Uso
@@ -47,10 +55,12 @@ resource:
 
 Strings comuns são literais. Atributos iniciados por `__` são reservados e
 rejeitados, exceto `__is_block__`, `__labels__` e `__expression__` com a forma
-mostrada acima.
+mostrada acima. A ordem das chaves é preservada em todas as conversões.
 
 Diagnósticos são emitidos em `stderr`; use `--diagnostic-format=json` para uma
-lista JSON apropriada para automação.
+lista JSON apropriada para automação. O código de saída é `0` em caso de
+sucesso, `1` para erros de documento, contrato, schema ou addon, e `2` para
+erros de uso da linha de comando.
 
 ## Contratos de síntese
 
@@ -93,8 +103,10 @@ diagnóstico indica o arquivo de entrada e o caminho da propriedade inválida.
 
 ## Addons de contratos
 
-Addons são módulos Python locais executados entre a leitura da entrada e a
-escrita da saída. Crie um esqueleto e associe-o a uma receita:
+Addons são **programas executáveis** em `.hcl-utils/addons/`, executados entre
+a leitura da entrada e a escrita da saída. Podem ser escritos em qualquer
+linguagem: o addon lê uma requisição JSON no `stdin` e escreve a requisição
+transformada no `stdout`.
 
 ```bash
 hcl-utils addons create adicionar-metadado
@@ -107,8 +119,49 @@ hcl-utils contract create gerar-json \
   --addons-mode each
 ```
 
-O arquivo fica em `.hcl-utils/addons/adicionar-metadado.py` e expõe
-`run(data) -> data`. No modo `each`, use `data.document`; no padrão `batch`,
-use `data.documents`. Em ambos os modos, `data.context` expõe os dados
-imutáveis da execução. Addons devem preservar os documentos e seus caminhos,
-podendo alterar somente `document.data`.
+O arquivo fica em `.hcl-utils/addons/adicionar-metadado` (sem extensão, com o
+bit de execução) e recebe:
+
+```json
+{
+  "version": 1,
+  "context": {
+    "project_root": "/caminho/do/projeto",
+    "contract_name": "gerar-json",
+    "input_format": "hcl",
+    "output_format": "json",
+    "addons_mode": "each"
+  },
+  "document":  {"data": {}, "source": "...", "relative_path": "main.tf"},
+  "documents": null
+}
+```
+
+No modo `each`, apenas `document` é preenchido e `documents` é `null`; no padrão
+`batch`, apenas `documents` é preenchido. Os mesmos valores de `context` também
+chegam nas variáveis `HCL_UTILS_PROJECT_ROOT`, `HCL_UTILS_CONTRACT_NAME`,
+`HCL_UTILS_INPUT_FORMAT`, `HCL_UTILS_OUTPUT_FORMAT` e `HCL_UTILS_ADDONS_MODE`,
+e o diretório de trabalho é a raiz do projeto.
+
+O addon deve devolver a mesma estrutura, preservando `context`, a quantidade de
+documentos, `source` e `relative_path`; somente cada `data` pode ser
+transformado. Sair com status diferente de zero falha o contrato antes de
+qualquer publicação, e o que o addon escrever em `stderr` entra no diagnóstico.
+
+Exemplo em Python que marca todos os documentos:
+
+```python
+#!/usr/bin/env python3
+import json
+import sys
+
+data = json.load(sys.stdin)
+for document in data["documents"]:
+    document["data"]["generated_by"] = "hcl-utils"
+json.dump(data, sys.stdout)
+```
+
+```bash
+chmod +x .hcl-utils/addons/adicionar-metadado
+hcl-utils addons list
+```

@@ -101,34 +101,37 @@ sucesso da listagem.
 ## Addon
 
 Extensão referenciada por nome em `contract.addons`, executada entre a leitura
-da entrada e a escrita da saída de uma síntese. Nesta versão, é código Python
-executável e confiável do projeto.
+da entrada e a escrita da saída de uma síntese. É um programa executável e
+confiável do projeto, escrito em qualquer linguagem.
 
 ## Diretório de addons
 
-Diretório `.hcl-utils/addons/` no projeto, contendo um arquivo Python por
-addon.
+Diretório `.hcl-utils/addons/` no projeto, contendo um arquivo executável por
+addon, sem extensão.
 
 ## Escopo de addons
 
 Modo de execução dos addons de um contrato: `batch` para o lote de documentos
 ou `each` para cada documento individualmente. O padrão é `batch`.
 
-## AddonData
+## Requisição de addon
 
-Objeto passado a todo addon. Expõe `context` e, conforme o escopo, `document`
-ou `documents`; o atributo que não se aplica tem valor `None`.
+Objeto JSON entregue no `stdin` de todo addon e devolvido, transformado, no
+`stdout`. Expõe `version`, `context` e, conforme o escopo, `document` ou
+`documents`; o campo que não se aplica tem valor `null`.
 
 ## Contexto de addon
 
-Informações imutáveis sobre a execução, expostas por `AddonData.context`:
-raiz do projeto, nome do contrato, formatos de entrada e saída e escopo de
-addons.
+Informações imutáveis sobre a execução, expostas em `context` e também nas
+variáveis de ambiente `HCL_UTILS_*`: raiz do projeto, nome do contrato,
+formatos de entrada e saída e escopo de addons.
 
 ## Addon inválido
 
-Arquivo Python em `.hcl-utils/addons/` que não pode ser carregado ou não expõe
-uma função `run` compatível. Impede o sucesso de uma execução que o referencia.
+Arquivo em `.hcl-utils/addons/` que não é um executável comum de nome válido,
+ou execução que falha, devolve uma resposta ilegível ou não preserva o contexto
+e a identidade dos documentos. Impede o sucesso de uma execução que o
+referencia.
 
 ## Schema de contrato
 

@@ -457,3 +457,58 @@ hcl-utils contract run rede-segura
 Se o schema falhar, o addon não executa. Se o addon encontrar SSH público, ele
 sai com status diferente de zero, a execução falha e nenhum arquivo de saída é
 publicado.
+
+## Workflows OWS
+
+O perfil `ows@0.8` traduz blocos HCL para a forma da Open Workflow
+Specification e valida o resultado.
+
+### Publicar um workflow escrito em HCL
+
+```bash
+hcl-utils synth \
+  --input assets/workflows \
+  --input-format hcl \
+  --output publicado \
+  --output-format json \
+  --profile ows@0.8
+```
+
+### Validar workflows já escritos em JSON ou YAML
+
+Um documento que já usa listas e objetos atravessa o mapeamento inalterado, e
+por isso o perfil também serve para conferir definições existentes:
+
+```bash
+hcl-utils validate \
+  --input assets/workflows \
+  --input-format json \
+  --profile ows@0.8
+```
+
+### Guardar o perfil em um contrato
+
+```bash
+hcl-utils contract create workflows \
+  --input assets/workflows \
+  --output publicado \
+  --output-format yaml \
+  --profile ows@0.8
+
+hcl-utils contract run workflows
+```
+
+### Coleções guardadas fora do workflow
+
+```hcl
+functions = "file://definicoes/functions.json"
+```
+
+O arquivo apontado declara a mesma chave na raiz:
+
+```json
+{"functions": [{"name": "notificar", "operation": "file://apis/notificacao.json#enviar"}]}
+```
+
+Para buscar uma coleção em `http://` ou `https://`, acrescente
+`--resolve-remote`. Sem a flag, a execução falha em vez de acessar a rede.

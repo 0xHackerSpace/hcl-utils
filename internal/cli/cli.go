@@ -13,6 +13,7 @@ import (
 	"github.com/0xHackerSpace/hcl-utils/internal/canonical"
 	"github.com/0xHackerSpace/hcl-utils/internal/contracts"
 	"github.com/0xHackerSpace/hcl-utils/internal/core"
+	"github.com/0xHackerSpace/hcl-utils/internal/ows"
 	"github.com/0xHackerSpace/hcl-utils/internal/schemas"
 	"github.com/spf13/cobra"
 )
@@ -22,6 +23,9 @@ const (
 	exitFailure = 1
 	exitUsage   = 2
 )
+
+// resolveRemoteUsage documents the one flag that lets a run reach the network.
+const resolveRemoteUsage = "allow http(s) profile references to be fetched"
 
 // environment carries everything a command writes to, so the CLI stays
 // testable without touching the process streams.
@@ -70,21 +74,31 @@ func buildRoot(env *environment, status *int) *cobra.Command {
 
 func buildValidate(env *environment, status *int) *cobra.Command {
 	var input string
+	var resolveRemote bool
 	inputFormat := newChoice("hcl", core.InputFormats()...)
 	diagnosticFormat := newChoice("text", "text", "json")
+	profile := newOptionalChoice(ows.Profiles()...)
 
 	command := &cobra.Command{
 		Use:   "validate",
 		Short: "Validate every input document without writing output",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			*status = env.runValidate(input, inputFormat.value, diagnosticFormat.value)
+			*status = env.runValidate(validationRequest{
+				inputPath:        input,
+				inputFormat:      inputFormat.value,
+				diagnosticFormat: diagnosticFormat.value,
+				profile:          profile.value,
+				resolveRemote:    resolveRemote,
+			})
 			return nil
 		},
 	}
 	command.Flags().StringVar(&input, "input", "", "input file or directory")
 	command.Flags().Var(inputFormat, "input-format", inputFormat.usage("input format"))
 	command.Flags().Var(diagnosticFormat, "diagnostic-format", diagnosticFormat.usage("diagnostic format"))
+	command.Flags().Var(profile, "profile", profile.usage("specification profile"))
+	command.Flags().BoolVar(&resolveRemote, "resolve-remote", false, resolveRemoteUsage)
 	_ = command.MarkFlagRequired("input")
 	return command
 }
@@ -93,9 +107,11 @@ func buildSynth(env *environment, status *int) *cobra.Command {
 	var input string
 	var output string
 	var overwrite bool
+	var resolveRemote bool
 	inputFormat := newChoice("hcl", core.InputFormats()...)
 	outputFormat := newChoice("hcl", core.OutputFormats()...)
 	diagnosticFormat := newChoice("text", "text", "json")
+	profile := newOptionalChoice(ows.Profiles()...)
 
 	command := &cobra.Command{
 		Use:   "synth",
@@ -109,6 +125,8 @@ func buildSynth(env *environment, status *int) *cobra.Command {
 				outputFormat:     outputFormat.value,
 				overwrite:        overwrite,
 				diagnosticFormat: diagnosticFormat.value,
+				profile:          profile.value,
+				resolveRemote:    resolveRemote,
 			})
 			return nil
 		},
@@ -118,6 +136,8 @@ func buildSynth(env *environment, status *int) *cobra.Command {
 	command.Flags().Var(diagnosticFormat, "diagnostic-format", diagnosticFormat.usage("diagnostic format"))
 	command.Flags().StringVar(&output, "output", "", "output file or directory")
 	command.Flags().Var(outputFormat, "output-format", outputFormat.usage("output format"))
+	command.Flags().Var(profile, "profile", profile.usage("specification profile"))
+	command.Flags().BoolVar(&resolveRemote, "resolve-remote", false, resolveRemoteUsage)
 	command.Flags().BoolVar(&overwrite, "overwrite", false, "replace the outputs of this run")
 	_ = command.MarkFlagRequired("input")
 	_ = command.MarkFlagRequired("output")
@@ -150,6 +170,7 @@ func buildContractCreate(env *environment, status *int) *cobra.Command {
 	inputFormat := newChoice("hcl", core.InputFormats()...)
 	outputFormat := newChoice("hcl", core.OutputFormats()...)
 	addonsMode := newChoice("batch", "batch", "each")
+	profile := newOptionalChoice(ows.Profiles()...)
 
 	command := &cobra.Command{
 		Use:   "create <name>",
@@ -165,6 +186,7 @@ func buildContractCreate(env *environment, status *int) *cobra.Command {
 				Addons:       addonNames,
 				AddonsMode:   addonsMode.value,
 				Schema:       filepath.FromSlash(schema),
+				Profile:      profile.value,
 			}, overwrite)
 			return nil
 		},
@@ -176,6 +198,7 @@ func buildContractCreate(env *environment, status *int) *cobra.Command {
 	command.Flags().StringArrayVar(&addonNames, "addons", nil, "addon to run, repeatable and ordered")
 	command.Flags().Var(addonsMode, "addons-mode", addonsMode.usage("addon execution scope"))
 	command.Flags().StringVar(&schema, "schema", "", "project-relative JSON Schema path")
+	command.Flags().Var(profile, "profile", profile.usage("specification profile"))
 	command.Flags().BoolVar(&overwrite, "overwrite", false, "replace an existing contract")
 	_ = command.MarkFlagRequired("input")
 	_ = command.MarkFlagRequired("output")
@@ -196,6 +219,7 @@ func buildContractList(env *environment, status *int) *cobra.Command {
 
 func buildContractRun(env *environment, status *int) *cobra.Command {
 	var overwrite bool
+	var resolveRemote bool
 	diagnosticFormat := newChoice("text", "text", "json")
 
 	command := &cobra.Command{
@@ -203,12 +227,13 @@ func buildContractRun(env *environment, status *int) *cobra.Command {
 		Short: "Run one saved contract",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			*status = env.runContract(args[0], overwrite, diagnosticFormat.value)
+			*status = env.runContract(args[0], overwrite, diagnosticFormat.value, resolveRemote)
 			return nil
 		},
 	}
 	command.Flags().BoolVar(&overwrite, "overwrite", false, "replace the outputs of this run")
 	command.Flags().Var(diagnosticFormat, "diagnostic-format", diagnosticFormat.usage("diagnostic format"))
+	command.Flags().BoolVar(&resolveRemote, "resolve-remote", false, resolveRemoteUsage)
 	return command
 }
 
@@ -247,18 +272,87 @@ func buildAddons(env *environment, status *int) *cobra.Command {
 	return command
 }
 
+// validationRequest is one validate run.
+type validationRequest struct {
+	inputPath        string
+	inputFormat      string
+	diagnosticFormat string
+	profile          string
+	resolveRemote    bool
+}
+
 // runValidate parses every discovered document and reports all diagnostics.
-func (env *environment) runValidate(inputPath string, inputFormat string, diagnosticFormat string) int {
-	_, _, diagnostics, err := env.readDocuments(inputPath, inputFormat)
+func (env *environment) runValidate(request validationRequest) int {
+	sources, documents, diagnostics, err := env.readDocuments(request.inputPath, request.inputFormat)
 	if err != nil {
-		env.writeDiagnostics([]core.Diagnostic{{Path: inputPath, Message: err.Error()}}, diagnosticFormat)
+		env.writeDiagnostics(
+			[]core.Diagnostic{{Path: request.inputPath, Message: err.Error()}}, request.diagnosticFormat,
+		)
 		return exitFailure
 	}
 	if len(diagnostics) > 0 {
-		env.writeDiagnostics(diagnostics, diagnosticFormat)
+		env.writeDiagnostics(diagnostics, request.diagnosticFormat)
+		return exitFailure
+	}
+	if request.profile == "" {
+		return exitSuccess
+	}
+
+	_, diagnostics, blocked := applyProfile(profileRequest{
+		root:          profileRoot("", request.inputPath),
+		resolveRemote: request.resolveRemote,
+	}, sources, documents)
+	if len(diagnostics) > 0 {
+		env.writeDiagnostics(diagnostics, request.diagnosticFormat)
+	}
+	if blocked {
 		return exitFailure
 	}
 	return exitSuccess
+}
+
+// profileRequest carries what a profile needs beyond the documents themselves.
+type profileRequest struct {
+	root          string
+	resolveRemote bool
+}
+
+// applyProfile runs the profile over every document, returning the mapped
+// documents, one diagnostic per problem, and whether any of them fails the run.
+// Warnings are reported and do not.
+func applyProfile(
+	request profileRequest,
+	sources []core.SourceFile,
+	documents []*canonical.Object,
+) ([]*canonical.Object, []core.Diagnostic, bool) {
+	mapped := make([]*canonical.Object, 0, len(documents))
+	diagnostics := []core.Diagnostic{}
+	blocked := false
+	resolution := ows.Resolution{Root: request.root, AllowRemote: request.resolveRemote}
+	for index, document := range documents {
+		workflow, problems := ows.Apply(document, resolution)
+		mapped = append(mapped, workflow)
+		for _, problem := range problems {
+			diagnostics = append(diagnostics, core.Diagnostic{
+				Path:    sources[index].Path,
+				Message: problem.Format(),
+			})
+		}
+		blocked = blocked || ows.Blocks(problems)
+	}
+	return mapped, diagnostics, blocked
+}
+
+// profileRoot bounds every file:// reference a profile resolves. Inside a
+// contract project that is the project; otherwise it is the input tree.
+func profileRoot(projectRoot string, inputPath string) string {
+	if projectRoot != "" {
+		return projectRoot
+	}
+	if isDirectory(inputPath) {
+		return core.ResolvePath(inputPath)
+	}
+	return core.ResolvePath(filepath.Dir(inputPath))
 }
 
 func (env *environment) readDocuments(
@@ -295,6 +389,8 @@ type synthesisRequest struct {
 	addonNames       []string
 	addonsMode       string
 	schemaPath       string
+	profile          string
+	resolveRemote    bool
 }
 
 // synthesize runs the whole pipeline: input, schema, addons, then output.
@@ -310,6 +406,20 @@ func (env *environment) synthesize(request synthesisRequest) int {
 	if len(diagnostics) > 0 {
 		env.writeDiagnostics(diagnostics, request.diagnosticFormat)
 		return exitFailure
+	}
+
+	if request.profile != "" {
+		mapped, profileDiagnostics, blocked := applyProfile(profileRequest{
+			root:          profileRoot(request.projectRoot, request.inputPath),
+			resolveRemote: request.resolveRemote,
+		}, sources, documents)
+		if len(profileDiagnostics) > 0 {
+			env.writeDiagnostics(profileDiagnostics, request.diagnosticFormat)
+		}
+		if blocked {
+			return exitFailure
+		}
+		documents = mapped
 	}
 
 	if request.schemaPath != "" {
@@ -431,7 +541,12 @@ func (env *environment) listContracts() int {
 	return exitSuccess
 }
 
-func (env *environment) runContract(name string, overwrite bool, diagnosticFormat string) int {
+func (env *environment) runContract(
+	name string,
+	overwrite bool,
+	diagnosticFormat string,
+	resolveRemote bool,
+) int {
 	workingDirectory := currentDirectory()
 	project, err := contracts.FindProjectRoot(workingDirectory, false)
 	if err != nil {
@@ -464,6 +579,8 @@ func (env *environment) runContract(name string, overwrite bool, diagnosticForma
 		addonNames:       contract.Addons,
 		addonsMode:       contract.AddonsMode,
 		schemaPath:       schemaPath,
+		profile:          contract.Profile,
+		resolveRemote:    resolveRemote,
 	})
 }
 

@@ -12,6 +12,7 @@ import (
 	"github.com/0xHackerSpace/hcl-utils/internal/addons"
 	"github.com/0xHackerSpace/hcl-utils/internal/canonical"
 	"github.com/0xHackerSpace/hcl-utils/internal/core"
+	"github.com/0xHackerSpace/hcl-utils/internal/ows"
 )
 
 // Directory is the project-relative directory holding every contract.
@@ -23,7 +24,8 @@ const ProjectMarker = ".hcl-utils"
 var namePattern = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 var knownFields = []string{
-	"version", "input", "output", "input_format", "output_format", "addons", "addons_mode", "schema",
+	"version", "input", "output", "input_format", "output_format",
+	"addons", "addons_mode", "schema", "profile",
 }
 
 // Error reports a contract that cannot be found, read, or validated.
@@ -45,6 +47,7 @@ type Contract struct {
 	Addons       []string
 	AddonsMode   string
 	Schema       string
+	Profile      string
 }
 
 // New returns a contract with the default formats and execution mode applied.
@@ -143,6 +146,9 @@ func (c Contract) document() *canonical.Object {
 	object.Set("addons_mode", c.AddonsMode)
 	if c.Schema != "" {
 		object.Set("schema", filepath.ToSlash(c.Schema))
+	}
+	if c.Profile != "" {
+		object.Set("profile", c.Profile)
 	}
 	return object
 }
@@ -283,6 +289,13 @@ func LoadFile(path string, projectRoot string) (Contract, error) {
 		}
 		contract.Schema = filepath.FromSlash(text)
 	}
+	if raw, ok := object.Get("profile"); ok && raw != nil {
+		text, isString := raw.(string)
+		if !isString {
+			return Contract{}, profileError()
+		}
+		contract.Profile = text
+	}
 
 	if err := Validate(contract, projectRoot); err != nil {
 		return Contract{}, err
@@ -308,6 +321,10 @@ func isKnownField(name string) bool {
 	return false
 }
 
+func profileError() *Error {
+	return contractErrorf("contract profile must be %s", strings.Join(ows.Profiles(), " or "))
+}
+
 func formatError() *Error {
 	return contractErrorf(
 		"contract input_format must be hcl, json, or yaml; output_format also accepts tf",
@@ -322,6 +339,15 @@ func isInputFormat(format string) bool {
 func isOutputFormat(format string) bool {
 	_, ok := core.OutputSuffixes[format]
 	return ok
+}
+
+func isProfile(name string) bool {
+	for _, profile := range ows.Profiles() {
+		if name == profile {
+			return true
+		}
+	}
+	return false
 }
 
 // Validate checks one contract against the project it belongs to.
@@ -346,6 +372,9 @@ func Validate(contract Contract, projectRoot string) error {
 	}
 	if contract.AddonsMode != "batch" && contract.AddonsMode != "each" {
 		return contractErrorf("contract addons_mode must be batch or each")
+	}
+	if contract.Profile != "" && !isProfile(contract.Profile) {
+		return profileError()
 	}
 	for _, addon := range contract.Addons {
 		if err := addons.ValidateName(addon); err != nil {

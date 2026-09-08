@@ -153,3 +153,34 @@ com o arquivo de origem e o caminho da propriedade inválida.
 
 Formato inferido pela extensão: JSON (`.json`), YAML (`.yaml` ou `.yml`) ou
 HCL (`.hcl`).
+
+## Perfil
+
+Especificação de domínio aplicada a uma execução por `--profile` ou pelo campo
+`profile` de um contrato. Um perfil traduz a escrita em HCL para a forma que a
+especificação define, valida o documento contra ela e aplica as regras que o
+schema não expressa. O único perfil desta versão é `ows@0.8`.
+
+## OWS
+
+Open Workflow Specification, versão 0.8. Define um documento de workflow com
+`specVersion` e `states` obrigatórios, oito tipos de estado e expressões na
+forma `${ ... }`.
+
+## Bloco rotulado
+
+Bloco cuja identidade vem dos rótulos e cujo nome é o singular da coleção OWS:
+`state`, `function`, `event`, `retry`, `error`, `auth`, `action`, `branch`,
+`dataCondition` e `eventCondition`. Um bloco sem rótulo usa o nome exato do
+campo da especificação.
+
+## Coleção externa
+
+Coleção de definições (`functions`, `events`, `retries`, `errors`, `auth` ou
+`secrets`) declarada como URI em vez de lista. É resolvida quando usa `file://`
+dentro da raiz do projeto; `http://` e `https://` exigem `--resolve-remote`.
+
+## Aviso
+
+Diagnóstico de uma checagem que não pôde ser feita, como uma referência a uma
+coleção declarada fora do documento. É relatado e não altera o código de saída.

@@ -165,3 +165,52 @@ json.dump(data, sys.stdout)
 chmod +x .hcl-utils/addons/adicionar-metadado
 hcl-utils addons list
 ```
+
+## Perfil OWS
+
+O perfil `ows@0.8` permite escrever uma definição da Open Workflow
+Specification 0.8 em HCL e publicá-la como JSON ou YAML conforme:
+
+```bash
+hcl-utils synth \
+  --input assets/workflows \
+  --output publicado \
+  --output-format yaml \
+  --profile ows@0.8
+```
+
+Blocos rotulados viram elementos das coleções da especificação; blocos sem
+rótulo usam o nome exato do campo:
+
+```hcl
+id          = "aprovacao"
+specVersion = "0.8"
+start       = "Aprovar"
+
+function "notificar" {
+  operation = "file://apis/notificacao.json#enviar"
+}
+
+state "operation" "Aprovar" {
+  action "notificar" {
+    functionRef {
+      refName   = "notificar"
+      arguments = { email = "$${ .cliente.email }" }
+    }
+  }
+  end = true
+}
+```
+
+Expressões OWS são escritas como `"$${ ... }"`, porque `${ }` sozinho é
+interpolação de HCL e não chega a ser lido.
+
+`hcl-utils validate --input assets/workflows --profile ows@0.8` confere a mesma
+coisa sem escrever nada, e `contract create --profile ows@0.8` guarda o perfil
+na receita.
+
+Uma coleção guardada em outro documento (`functions = "file://definicoes.json"`)
+é resolvida dentro da raiz do projeto. Endereços `http://` e `https://` só são
+buscados com `--resolve-remote`; sem a flag, a execução falha em vez de acessar
+a rede. Quando uma coleção não pode ser conferida, as referências a ela são
+relatadas como aviso e não falham a execução.

@@ -15,6 +15,12 @@ func newChoice(value string, options ...string) *choice {
 	return &choice{value: value, options: options}
 }
 
+// newOptionalChoice is a choice that may be left unset, for a flag whose
+// absence means "do not do this at all".
+func newOptionalChoice(options ...string) *choice {
+	return &choice{options: options}
+}
+
 func (c *choice) String() string { return c.value }
 
 func (c *choice) Type() string { return "string" }

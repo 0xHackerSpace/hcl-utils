@@ -38,11 +38,20 @@ var stateDefinitions = map[string]string{
 	"callback":  "callbackstate",
 }
 
+// switchDefinitions splits the switch state, which the specification models as
+// a choice between conditions on data and conditions on events. Picking the
+// branch the document actually wrote keeps the other one out of the report.
+var switchDefinitions = map[string]string{
+	"dataConditions":  "databasedswitchstate",
+	"eventConditions": "eventbasedswitchstate",
+}
+
 // Schema is the compiled specification: the workflow document, one schema per
 // state type, and the property index the mapping uses.
 type Schema struct {
 	workflow *jsonschema.Schema
 	states   map[string]*jsonschema.Schema
+	switches map[string]*jsonschema.Schema
 	kinds    map[string]map[string]bool
 }
 
@@ -82,7 +91,21 @@ func LoadSchema() (*Schema, error) {
 		}
 		states[stateType] = compiled
 	}
-	return &Schema{workflow: workflow, states: states, kinds: indexKinds(documents)}, nil
+	switches := make(map[string]*jsonschema.Schema, len(switchDefinitions))
+	for field, definition := range switchDefinitions {
+		compiled, err := compiler.Compile(resourceBase + "workflow.json#/definitions/" + definition)
+		if err != nil {
+			return nil, fmt.Errorf("embedded %s schema could not be compiled: %w", definition, err)
+		}
+		switches[field] = compiled
+	}
+
+	return &Schema{
+		workflow: workflow,
+		states:   states,
+		switches: switches,
+		kinds:    indexKinds(documents),
+	}, nil
 }
 
 // StateTypes lists the state types the specification defines, in order.

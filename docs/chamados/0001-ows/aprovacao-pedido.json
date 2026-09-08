@@ -6,53 +6,103 @@
   "start": "VerificarCredito",
   "autoRetries": true,
   "functions": [
-    {"name": "consultarCredito", "operation": "file://apis/credito.json#consultar"},
-    {"name": "notificarCliente", "operation": "file://apis/notificacao.json#enviar"}
+    {
+      "name": "consultarCredito",
+      "operation": "file://apis/credito.json#consultar"
+    },
+    {
+      "name": "notificarCliente",
+      "operation": "file://apis/notificacao.json#enviar"
+    }
   ],
   "retries": [
-    {"name": "exponencial", "delay": "PT2S", "maxAttempts": 3, "multiplier": 2.0}
+    {
+      "name": "exponencial",
+      "delay": "PT2S",
+      "maxAttempts": 3,
+      "multiplier": 2
+    }
   ],
   "errors": [
-    {"name": "servicoIndisponivel", "code": "503", "description": "Servico de credito fora do ar"}
+    {
+      "name": "servicoIndisponivel",
+      "code": "503",
+      "description": "Servico de credito fora do ar"
+    }
   ],
   "states": [
     {
-      "name": "VerificarCredito",
       "type": "operation",
+      "name": "VerificarCredito",
       "actions": [
         {
           "name": "consultar",
-          "functionRef": {"refName": "consultarCredito", "arguments": {"cpf": "${ .cliente.cpf }"}},
-          "actionDataFilter": {"results": "${ {score: .score} }", "toStateData": "${ .credito }"},
+          "functionRef": {
+            "refName": "consultarCredito",
+            "arguments": {
+              "cpf": "${ .cliente.cpf }"
+            }
+          },
+          "actionDataFilter": {
+            "results": "${ {score: .score} }",
+            "toStateData": "${ .credito }"
+          },
           "retryRef": "exponencial"
         }
       ],
-      "onErrors": [{"errorRef": "servicoIndisponivel", "transition": "RecusarPedido"}],
+      "onErrors": [
+        {
+          "errorRef": "servicoIndisponivel",
+          "transition": "RecusarPedido"
+        }
+      ],
       "transition": "DecidirAprovacao"
     },
     {
-      "name": "DecidirAprovacao",
       "type": "switch",
+      "name": "DecidirAprovacao",
       "dataConditions": [
-        {"name": "scoreAlto", "condition": "${ .credito.score >= 700 }", "transition": "AprovarPedido"}
+        {
+          "name": "scoreAlto",
+          "condition": "${ .credito.score >= 700 }",
+          "transition": "AprovarPedido"
+        }
       ],
-      "defaultCondition": {"transition": "RecusarPedido"}
+      "defaultCondition": {
+        "transition": "RecusarPedido"
+      }
     },
     {
-      "name": "AprovarPedido",
       "type": "operation",
+      "name": "AprovarPedido",
       "actions": [
-        {"name": "notificarAprovacao",
-         "functionRef": {"refName": "notificarCliente", "arguments": {"template": "aprovado", "email": "${ .cliente.email }"}}}
+        {
+          "name": "notificarAprovacao",
+          "functionRef": {
+            "refName": "notificarCliente",
+            "arguments": {
+              "template": "aprovado",
+              "email": "${ .cliente.email }"
+            }
+          }
+        }
       ],
       "end": true
     },
     {
-      "name": "RecusarPedido",
       "type": "operation",
+      "name": "RecusarPedido",
       "actions": [
-        {"name": "notificarRecusa",
-         "functionRef": {"refName": "notificarCliente", "arguments": {"template": "recusado", "email": "${ .cliente.email }"}}}
+        {
+          "name": "notificarRecusa",
+          "functionRef": {
+            "refName": "notificarCliente",
+            "arguments": {
+              "template": "recusado",
+              "email": "${ .cliente.email }"
+            }
+          }
+        }
       ],
       "end": true
     }

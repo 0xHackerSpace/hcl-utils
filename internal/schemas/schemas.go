@@ -116,22 +116,35 @@ func (v *Validator) ValidateDocuments(documents []Document) []Violation {
 		if err == nil {
 			continue
 		}
-		var validationError *jsonschema.ValidationError
-		if !errors.As(err, &validationError) {
-			violations = append(violations, Violation{Source: item.Source, Path: "$", Message: err.Error()})
-			continue
+		for _, violation := range Explain(err) {
+			violation.Source = item.Source
+			violations = append(violations, violation)
 		}
-		leaves := collectLeaves(validationError, nil)
-		sort.SliceStable(leaves, func(left, right int) bool {
-			return lessLocation(leaves[left].InstanceLocation, leaves[right].InstanceLocation)
+	}
+	return violations
+}
+
+// Explain flattens one validation error into the leaf rules it broke, ordered
+// by where they occur in the document. The Source of each violation is left to
+// the caller, which knows the file the document came from.
+func Explain(err error) []Violation {
+	if err == nil {
+		return nil
+	}
+	var validationError *jsonschema.ValidationError
+	if !errors.As(err, &validationError) {
+		return []Violation{{Path: "$", Message: err.Error()}}
+	}
+	leaves := collectLeaves(validationError, nil)
+	sort.SliceStable(leaves, func(left, right int) bool {
+		return lessLocation(leaves[left].InstanceLocation, leaves[right].InstanceLocation)
+	})
+	violations := make([]Violation, 0, len(leaves))
+	for _, leaf := range leaves {
+		violations = append(violations, Violation{
+			Path:    instancePath(leaf.InstanceLocation),
+			Message: leaf.ErrorKind.LocalizedString(printer),
 		})
-		for _, leaf := range leaves {
-			violations = append(violations, Violation{
-				Source:  item.Source,
-				Path:    instancePath(leaf.InstanceLocation),
-				Message: leaf.ErrorKind.LocalizedString(printer),
-			})
-		}
 	}
 	return violations
 }

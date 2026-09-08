@@ -2,9 +2,8 @@
 
 ## Status
 
-Em implementação. **Estratégia B escolhida.** Escopo e decisões de projeto
-fechados: autoria em HCL é requisito, referências externas, superfície de CLI e
-rótulos de bloco estão definidos abaixo.
+Implementado. **Estratégia B.** A decisão de projeto está registrada na
+ADR 0032; o que segue é o raciocínio que levou até ela.
 
 ## Origem
 
@@ -388,9 +387,19 @@ se mostrarem insuficientes na prática.
       do campo OWS.
 - [x] Estratégia B escolhida.
 
-## Próximo passo
+## O que foi entregue
 
-Implementar a Estratégia B, nesta ordem: schemas embutidos, mapeamento
-derivado, resolução de `file://`, seleção de sub-schema por tipo de estado,
-lint semântico e `--profile` na CLI. As ADRs 0028 (draft de schema) e 0002
-(formatos de saída) são revistas junto.
+- `internal/ows/schema/` com os nove schemas oficiais embutidos por `go:embed`,
+  resolvidos entre si por `$id`, sem rede;
+- `internal/ows/mapping.go`, com a tabela de dez blocos rotulados e o resto
+  derivado dos schemas;
+- `internal/ows/resolve.go`, com `file://` limitado à raiz do projeto e
+  `--resolve-remote` como única porta para a rede;
+- `internal/ows/validate.go`, com validação por tipo de estado antes do
+  documento inteiro e as regras semânticas;
+- `--profile ows@0.8` em `validate` e `synth`, e o campo `profile` no contrato;
+- ADR 0032, além de README, casos de uso e glossário.
+
+`--schema ows@0.8` não foi implementado: o perfil já carrega o schema, como a
+decisão de superfície de CLI previa. A ADR 0028 continua valendo para schemas
+de contrato, com a ressalva registrada na ADR 0032 sobre o draft declarado.

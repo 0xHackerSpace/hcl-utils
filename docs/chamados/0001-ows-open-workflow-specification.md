@@ -2,7 +2,9 @@
 
 ## Status
 
-Aberto. Aguardando escolha de estratégia. Autoria em HCL é requisito.
+Aberto. Aguardando escolha entre as estratégias A e B. Escopo e decisões de
+projeto fechados: autoria em HCL é requisito, referências externas, superfície
+de CLI e rótulos de bloco estão definidos abaixo.
 
 ## Origem
 
@@ -29,8 +31,8 @@ reaproveita:
 
 Escrever definições de workflow OWS **em HCL** e publicá-las como JSON ou YAML
 conformes, e validar definições já existentes nos três formatos. A autoria em
-HCL é requisito, não alternativa: as duas estratégias abaixo precisam entregar
-o mapeamento descrito na próxima seção.
+HCL é requisito, não alternativa: as duas estratégias precisam entregar o
+mapeamento descrito adiante.
 
 Fora de escopo: executar workflows. A especificação descreve um modelo de
 execução (instâncias, eventos, funções, retries, compensação); `hcl-utils`
@@ -114,13 +116,24 @@ O alvo é a definição conforme:
 | Construção HCL | OWS |
 | --- | --- |
 | `state "<tipo>" "<nome>"` | elemento de `states` com `type` e `name` |
-| `function "<nome>"` | elemento de `functions` com `name` |
-| `event`, `retry`, `error`, `auth` com um rótulo | elemento de `events`, `retries`, `errors`, `auth` com `name` |
+| `function`, `event`, `retry`, `error`, `auth` com um rótulo | elemento da coleção plural, com `name` |
 | `action "<nome>"` dentro de um estado | elemento de `actions` |
 | `branch "<nome>"`, `dataCondition "<nome>"`, `eventCondition "<nome>"` | `branches`, `dataConditions`, `eventConditions` |
-| `functionRef`, `eventRef`, `subFlowRef`, `transition`, `stateDataFilter`, `actionDataFilter`, `eventDataFilter`, `timeouts` sem rótulo | objeto único, não array |
+| `functionRef`, `eventRef`, `transition`, `stateDataFilter`, `actionDataFilter`, `eventDataFilter`, `timeouts` sem rótulo | objeto único, não array |
 | `end = true` ou bloco `end { ... }` | `end` booleano ou objeto, conforme escrito |
+| `subFlowRef = "orderworkflow"` ou bloco `subFlowRef { ... }` | string ou objeto, conforme escrito |
 | `"$${ ... }"` | expressão `"${ ... }"` |
+
+### Rótulos são a única fonte de identidade
+
+- `state` exige dois rótulos, tipo e nome, porque `type` e `name` são
+  obrigatórios na especificação;
+- `function`, `event`, `retry`, `error` e `auth` exigem um rótulo;
+- `action` aceita rótulo opcional — o `name` de uma action é opcional na
+  especificação; sem rótulo, o elemento sai sem `name`;
+- declarar `name` ou `type` como atributo dentro de um bloco rotulado é erro,
+  para não haver duas fontes de verdade;
+- `id`, opcional em estados e actions, continua sendo atributo comum.
 
 ### Dois pontos verificados na branch
 
@@ -146,15 +159,73 @@ Rodando a CLI de `feat/go-port` sobre o exemplo acima:
    array de um elemento para objeto exige saber, por campo, se a OWS espera
    array ou objeto — é o núcleo do mapeamento e o que separa as estratégias.
 
+## Referências externas por URI
+
+A especificação usa URI em dois lugares distintos, e só um deles é opcional.
+
+**URI de coleção.** Substitui o array inline. O recurso apontado é um
+documento com a chave plural na raiz, não um array solto:
+
+| Campo | Forma inline | Forma URI |
+| --- | --- | --- |
+| `functions`, `events`, `retries` | array | `"http://myhost:8080/functiondefs.json"` |
+| `errors`, `auth`, `secrets` | array | `"file://documents/reusable/errors.json"` |
+| `constants`, `timeouts` | objeto | `"file://workflowconstants.json"` |
+| `dataInputSchema` | objeto | URI do JSON Schema |
+
+Em HCL: `functions = "file://.hcl-utils/ows/functions.json"`.
+
+**URI de operação.** Dentro de `function.operation`, e sem alternativa inline:
+`file://myapi.json#helloWorld` (OpenAPI),
+`file://streetlightsapi.yaml#onLightMeasured` (AsyncAPI),
+`file://myuserservice.proto#UserService#ListUsers` (gRPC). Aparece em todo
+workflow que chame funções.
+
+### Decisão
+
+- `file://` em URI de coleção é **resolvido**, relativo à raiz do projeto de
+  contratos; caminho que escape dessa raiz é erro, como já vale para contratos
+  e addons.
+- `http(s)://` **falha por padrão**. A flag `--resolve-remote` habilita a
+  busca. Validação não faz rede sem pedido explícito: CI sem saída para a
+  internet, timeout, cache e superfície de SSRF não valem o ganho.
+- Quando um recurso não é resolvido, o lint de referências
+  (`functionRef.refName` aponta para algo declarado) **degrada para aviso**.
+  Nunca silêncio, nunca falso positivo.
+- Declarar a coleção nas duas formas — `functions = "file://..."` junto com
+  blocos `function "x" { }` — é erro: a especificação trata as duas como o
+  mesmo campo.
+- URI de operação continua string opaca. Não é resolvida nem validada;
+  verificar o alvo exigiria abrir documentos OpenAPI, AsyncAPI ou `.proto` e
+  resolver fragmentos, o que está fora do escopo.
+
+## Superfície de CLI
+
+`ows` entra como **perfil**, não como formato. `--input-format` escolhe parser
+e extensões descobertas; `--output-format` escolhe serialização — `tf`, por
+exemplo, é serialização HCL com outra extensão. OWS não é serialização: é a
+forma do documento, publicável tanto em JSON quanto em YAML. Tratá-la como
+formato deixaria `--output-format ows` sem resposta para qual arquivo escrever.
+
+- `validate` e `synth` recebem `--profile ows@0.8`; contratos ganham o campo
+  `profile`.
+- Entrada continua `hcl`, `json` ou `yaml`; saída continua `json` ou `yaml`.
+  Saída em HCL só no caminho inverso, quando existir.
+- O perfil ativa as três coisas de uma vez: o mapeamento de blocos, o schema
+  oficial e o lint semântico. `--schema ows@0.8` deixa de ser necessário.
+
+Esta decisão substitui a menção a `--input-format ows` que constava das
+estratégias abaixo.
+
 ## Atrito com o modelo atual
 
 1. **Draft.** A ADR 0028 fixa Draft 2020-12. Os schemas da OWS são draft-07.
    `jsonschema/v6` compila os dois, mas a decisão registrada precisa ser
    revista para aceitar o draft declarado em `$schema`.
-2. **Blocos versus arrays.** Tratado na seção anterior.
-3. **Referências externas.** `functions: "http://host/defs.json"` é válido. Uma
-   validação que resolva URIs sai do modelo atual, em que cada documento é
-   lido e validado isoladamente do sistema de arquivos.
+2. **Blocos versus arrays.** Tratado em *Autoria em HCL*.
+3. **Leitura fora do documento.** Resolver `file://` quebra a premissa de que
+   cada documento é validado isoladamente do sistema de arquivos. O limite é a
+   raiz do projeto de contratos, e a resolução acontece antes do schema.
 
 ---
 
@@ -172,16 +243,16 @@ O mapeamento mora num modelo tipado da especificação.
    consequência do tipo declarado.
 2. `internal/ows/decode.go` converte um `*canonical.Object` no modelo tipado e
    `encode.go` faz o caminho de volta, preservando a ordem dos `states`.
-3. `internal/ows/hcl.go` aplica as regras da tabela acima nas duas direções,
-   incluindo o escape `$${`.
-4. `internal/ows/validate.go` aplica as regras que schema nenhum expressa:
+3. `internal/ows/hcl.go` aplica as regras de conversão nas duas direções,
+   incluindo rótulos e o escape `$${`.
+4. `internal/ows/resolve.go` resolve URI de coleção conforme a decisão acima.
+5. `internal/ows/validate.go` aplica as regras que schema nenhum expressa:
    `id` XOR `key`; `start` aponta para um estado existente; nomes de estados
    únicos; toda `transition` e `compensatedBy` resolvem; exatamente um estado
    inicial; todo `functionRef`/`eventRef` referencia algo declarado; toda
    expressão está na forma `${ }`.
-5. `internal/cli` ganha `--input-format ows` e `--output-format ows` e um
-   grupo `hcl-utils ows` com `validate` e `synth`. Contratos passam a aceitar
-   `ows` nos formatos.
+6. `internal/cli` ganha `--profile ows@0.8` em `validate` e `synth`, e o campo
+   `profile` no contrato.
 
 ### Consequências
 
@@ -217,15 +288,15 @@ O mapeamento mora nos schemas oficiais, não em código escrito à mão.
 3. `internal/ows/mapping.go` percorre o documento canônico junto com o schema
    compilado: o `type` de cada propriedade decide se um bloco vira elemento de
    array ou objeto único, e o plural do campo vem do próprio schema. Só os
-   rótulos precisam de uma tabela escrita à mão — cerca de dez entradas
-   (`state` para `type` e `name`, `function`/`event`/`retry`/`error`/`auth`
-   para `name`, e assim por diante). O escape `$${` é tratado aqui.
-4. `hcl-utils ows validate --input <caminho>` roda o schema embutido mais o
-   lint semântico — as mesmas regras do item 4 da Estratégia A, porém direto
-   sobre `*canonical.Object`, sem modelo tipado (aproximadamente 300 linhas).
-5. `hcl-utils ows synth` publica JSON ou YAML conforme, aplicando o
-   mapeamento antes da escrita. O pipeline de contratos e addons continua
-   valendo.
+   rótulos precisam de uma tabela escrita à mão — cerca de dez entradas. O
+   escape `$${` e a checagem de coleção declarada em duas formas ficam aqui.
+4. `internal/ows/resolve.go` resolve URI de coleção conforme a decisão acima,
+   antes da validação de schema.
+5. O lint semântico roda direto sobre `*canonical.Object`, sem modelo tipado —
+   as mesmas regras do item 5 da Estratégia A, aproximadamente 300 linhas.
+6. `--profile ows@0.8` em `validate` e `synth` e o campo `profile` no
+   contrato ativam mapeamento, schema e lint. Contratos e addons seguem
+   valendo sem alteração.
 
 ### Consequências
 
@@ -239,9 +310,9 @@ o schema ao contrário, o que é possível mas menos direto do que em A.
 
 ### Esforço
 
-De 3 a 4 dias. Um dia para embutir e resolver os schemas mais o ajuste de
-draft em `internal/schemas`; um a dois dias para o mapeamento derivado; um dia
-para o lint semântico e o comando.
+De 4 a 5 dias. Um dia para embutir e resolver os schemas mais o ajuste de
+draft em `internal/schemas`; um a dois dias para o mapeamento derivado; meio
+dia para a resolução de `file://`; um dia para o lint semântico e o comando.
 
 ---
 
@@ -249,14 +320,14 @@ para o lint semântico e o comando.
 
 | Critério | A: formato de primeira classe | B: mapeamento derivado do schema |
 | --- | --- | --- |
-| Esforço inicial | 5 a 8 dias | 3 a 4 dias |
+| Esforço inicial | 5 a 8 dias | 4 a 5 dias |
 | Autoria em HCL | sim, pelo modelo tipado | sim, derivada dos schemas |
 | Cobertura de estrutura | o que for modelado | total, vinda dos schemas |
 | Regras semânticas | sim | sim |
 | Saída conforme garantida | por construção | por validação |
 | Caminho inverso (OWS para HCL) | direto | possível, menos direto |
 | Custo por versão da spec | revisar o modelo | trocar arquivos |
-| Superfície nova de código | 1.500 a 2.500 linhas | ~700 linhas |
+| Superfície nova de código | 1.500 a 2.500 linhas | ~800 linhas |
 | ADRs afetadas | 0002, 0007, 0026, 0028 | 0002, 0026, 0028 |
 
 ## Recomendação
@@ -265,15 +336,22 @@ para o lint semântico e o comando.
 estratégias precisam do mesmo mapeamento; a diferença é que B o deriva dos
 schemas oficiais e paga só a tabela de rótulos, enquanto A o obtém de um
 modelo tipado que precisa ser reescrito a cada versão da especificação. B
-chega em três a quatro dias e o lint semântico que ela cria é exatamente o que
-A reaproveitaria. A passa à frente se importar workflows OWS existentes de
+chega em quatro a cinco dias e o lint semântico que ela cria é exatamente o
+que A reaproveitaria. A passa à frente se importar workflows OWS existentes de
 volta para HCL virar requisito, ou se os diagnósticos da biblioteca de schema
 se mostrarem insuficientes na prática.
 
-## Pendências antes de implementar
+## Decisões registradas
 
-- [x] Autoria em HCL é requisito — confirmado; o mapeamento está definido acima.
-- [ ] `functions`/`events`/`auth`/`retries` como URI: falhar, ignorar ou resolver?
-- [ ] `ows` vira formato de contrato ou apenas schema reservado?
-- [ ] Os rótulos de bloco são obrigatórios ou os campos `name`/`type` também
-      podem ser escritos como atributos comuns?
+- [x] Autoria em HCL é requisito; mapeamento e rótulos definidos.
+- [x] URI de coleção: `file://` resolvido dentro da raiz do projeto,
+      `http(s)://` só com `--resolve-remote`, lint degrada para aviso quando
+      não resolve. URI de operação fica opaca.
+- [x] `ows` é perfil (`--profile ows@0.8`), não formato de entrada ou saída.
+- [x] Rótulos de bloco são a única fonte de identidade; `name` e `type` como
+      atributo em bloco rotulado são erro.
+
+## Próximo passo
+
+Escolher entre A e B. As ADRs 0028 (draft de schema) e 0002 (formatos de
+saída) precisam ser revistas na implementação, em qualquer uma das duas.

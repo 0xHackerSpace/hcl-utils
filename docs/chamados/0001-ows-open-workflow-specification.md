@@ -2,9 +2,9 @@
 
 ## Status
 
-Aberto. Aguardando escolha entre as estratégias A e B. Escopo e decisões de
-projeto fechados: autoria em HCL é requisito, referências externas, superfície
-de CLI e rótulos de bloco estão definidos abaixo.
+Em implementação. **Estratégia B escolhida.** Escopo e decisões de projeto
+fechados: autoria em HCL é requisito, referências externas, superfície de CLI e
+rótulos de bloco estão definidos abaixo.
 
 ## Origem
 
@@ -159,6 +159,31 @@ Rodando a CLI de `feat/go-port` sobre o exemplo acima:
    array de um elemento para objeto exige saber, por campo, se a OWS espera
    array ou objeto — é o núcleo do mapeamento e o que separa as estratégias.
 
+## Exemplo de referência
+
+`0001-ows/aprovacao-pedido.hcl` e `0001-ows/aprovacao-pedido.json` são o mesmo
+workflow nas duas pontas do mapeamento: verificação de crédito com retry,
+decisão por `switch` e dois desfechos. Servem de caso de teste da
+implementação.
+
+O HCL passa por `hcl-utils validate` sem diagnóstico, e o JSON foi validado
+contra `workflow.json` oficial da 0.8 num spike com
+`santhosh-tekuri/jsonschema/v6` — a mesma biblioteca já usada por
+`internal/schemas`.
+
+### Blocos sem rótulo usam o nome do campo OWS
+
+O exemplo fecha uma lacuna da tabela de conversão. Blocos rotulados usam o
+nome singular (`state`, `function`, `retry`, `error`, `action`,
+`dataCondition`); blocos sem rótulo usam o **nome exato do campo OWS**
+(`functionRef`, `actionDataFilter`, `onErrors`, `defaultCondition`). Quando o
+schema declara array, blocos repetidos são acrescentados na ordem; quando
+declara objeto, um segundo bloco é erro.
+
+`transition` aceita as duas formas da especificação: atributo
+`transition = "ProximoEstado"` para a forma string, bloco
+`transition { ... }` para a forma objeto.
+
 ## Referências externas por URI
 
 A especificação usa URI em dois lugares distintos, e só um deles é opcional.
@@ -219,9 +244,12 @@ estratégias abaixo.
 
 ## Atrito com o modelo atual
 
-1. **Draft.** A ADR 0028 fixa Draft 2020-12. Os schemas da OWS são draft-07.
-   `jsonschema/v6` compila os dois, mas a decisão registrada precisa ser
-   revista para aceitar o draft declarado em `$schema`.
+1. **Draft.** A ADR 0028 fixa Draft 2020-12; os schemas da OWS são draft-07.
+   O spike mostrou que o atrito é menor do que parecia: `DefaultDraft` só vale
+   quando o documento não declara `$schema`, então os nove schemas compilam
+   sem alteração mesmo com `DefaultDraft(Draft2020)` no lugar. O que precisa
+   mudar é o texto da ADR e a redação dos diagnósticos, que hoje dizem
+   "Draft 2020-12".
 2. **Blocos versus arrays.** Tratado em *Autoria em HCL*.
 3. **Leitura fora do documento.** Resolver `file://` quebra a premissa de que
    cada documento é validado isoladamente do sistema de arquivos. O limite é a
@@ -292,9 +320,15 @@ O mapeamento mora nos schemas oficiais, não em código escrito à mão.
    escape `$${` e a checagem de coleção declarada em duas formas ficam aqui.
 4. `internal/ows/resolve.go` resolve URI de coleção conforme a decisão acima,
    antes da validação de schema.
-5. O lint semântico roda direto sobre `*canonical.Object`, sem modelo tipado —
+5. `internal/ows/validate.go` valida cada estado contra o sub-schema do seu
+   `type` antes de validar o documento inteiro. Sem isso os diagnósticos são
+   inúteis: `states` é um `anyOf` sobre os 8 tipos de estado, e um único campo
+   errado produz falha em todos os ramos — no spike, trocar um `condition` de
+   string para número gerou mais de trinta linhas de violação, quase todas
+   sobre tipos de estado que o documento nem usa.
+6. O lint semântico roda direto sobre `*canonical.Object`, sem modelo tipado —
    as mesmas regras do item 5 da Estratégia A, aproximadamente 300 linhas.
-6. `--profile ows@0.8` em `validate` e `synth` e o campo `profile` no
+7. `--profile ows@0.8` em `validate` e `synth` e o campo `profile` no
    contrato ativam mapeamento, schema e lint. Contratos e addons seguem
    valendo sem alteração.
 
@@ -310,9 +344,10 @@ o schema ao contrário, o que é possível mas menos direto do que em A.
 
 ### Esforço
 
-De 4 a 5 dias. Um dia para embutir e resolver os schemas mais o ajuste de
+De 5 a 6 dias. Um dia para embutir e resolver os schemas mais o ajuste de
 draft em `internal/schemas`; um a dois dias para o mapeamento derivado; meio
-dia para a resolução de `file://`; um dia para o lint semântico e o comando.
+dia para a resolução de `file://`; um dia para a seleção de sub-schema por
+tipo de estado; um dia para o lint semântico e o comando.
 
 ---
 
@@ -320,7 +355,7 @@ dia para a resolução de `file://`; um dia para o lint semântico e o comando.
 
 | Critério | A: formato de primeira classe | B: mapeamento derivado do schema |
 | --- | --- | --- |
-| Esforço inicial | 5 a 8 dias | 4 a 5 dias |
+| Esforço inicial | 5 a 8 dias | 5 a 6 dias |
 | Autoria em HCL | sim, pelo modelo tipado | sim, derivada dos schemas |
 | Cobertura de estrutura | o que for modelado | total, vinda dos schemas |
 | Regras semânticas | sim | sim |
@@ -330,13 +365,13 @@ dia para a resolução de `file://`; um dia para o lint semântico e o comando.
 | Superfície nova de código | 1.500 a 2.500 linhas | ~800 linhas |
 | ADRs afetadas | 0002, 0007, 0026, 0028 | 0002, 0026, 0028 |
 
-## Recomendação
+## Estratégia escolhida
 
 **B**, com **A** como evolução. Com autoria em HCL no escopo, as duas
 estratégias precisam do mesmo mapeamento; a diferença é que B o deriva dos
 schemas oficiais e paga só a tabela de rótulos, enquanto A o obtém de um
 modelo tipado que precisa ser reescrito a cada versão da especificação. B
-chega em quatro a cinco dias e o lint semântico que ela cria é exatamente o
+chega em cinco a seis dias e o lint semântico que ela cria é exatamente o
 que A reaproveitaria. A passa à frente se importar workflows OWS existentes de
 volta para HCL virar requisito, ou se os diagnósticos da biblioteca de schema
 se mostrarem insuficientes na prática.
@@ -349,9 +384,13 @@ se mostrarem insuficientes na prática.
       não resolve. URI de operação fica opaca.
 - [x] `ows` é perfil (`--profile ows@0.8`), não formato de entrada ou saída.
 - [x] Rótulos de bloco são a única fonte de identidade; `name` e `type` como
-      atributo em bloco rotulado são erro.
+      atributo em bloco rotulado são erro. Bloco sem rótulo usa o nome exato
+      do campo OWS.
+- [x] Estratégia B escolhida.
 
 ## Próximo passo
 
-Escolher entre A e B. As ADRs 0028 (draft de schema) e 0002 (formatos de
-saída) precisam ser revistas na implementação, em qualquer uma das duas.
+Implementar a Estratégia B, nesta ordem: schemas embutidos, mapeamento
+derivado, resolução de `file://`, seleção de sub-schema por tipo de estado,
+lint semântico e `--profile` na CLI. As ADRs 0028 (draft de schema) e 0002
+(formatos de saída) são revistas junto.

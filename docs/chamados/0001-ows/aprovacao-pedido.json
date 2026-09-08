@@ -1,0 +1,60 @@
+{
+  "id": "aprovacao-pedido",
+  "version": "1.0",
+  "specVersion": "0.8",
+  "name": "Aprovacao de Pedido",
+  "start": "VerificarCredito",
+  "autoRetries": true,
+  "functions": [
+    {"name": "consultarCredito", "operation": "file://apis/credito.json#consultar"},
+    {"name": "notificarCliente", "operation": "file://apis/notificacao.json#enviar"}
+  ],
+  "retries": [
+    {"name": "exponencial", "delay": "PT2S", "maxAttempts": 3, "multiplier": 2.0}
+  ],
+  "errors": [
+    {"name": "servicoIndisponivel", "code": "503", "description": "Servico de credito fora do ar"}
+  ],
+  "states": [
+    {
+      "name": "VerificarCredito",
+      "type": "operation",
+      "actions": [
+        {
+          "name": "consultar",
+          "functionRef": {"refName": "consultarCredito", "arguments": {"cpf": "${ .cliente.cpf }"}},
+          "actionDataFilter": {"results": "${ {score: .score} }", "toStateData": "${ .credito }"},
+          "retryRef": "exponencial"
+        }
+      ],
+      "onErrors": [{"errorRef": "servicoIndisponivel", "transition": "RecusarPedido"}],
+      "transition": "DecidirAprovacao"
+    },
+    {
+      "name": "DecidirAprovacao",
+      "type": "switch",
+      "dataConditions": [
+        {"name": "scoreAlto", "condition": "${ .credito.score >= 700 }", "transition": "AprovarPedido"}
+      ],
+      "defaultCondition": {"transition": "RecusarPedido"}
+    },
+    {
+      "name": "AprovarPedido",
+      "type": "operation",
+      "actions": [
+        {"name": "notificarAprovacao",
+         "functionRef": {"refName": "notificarCliente", "arguments": {"template": "aprovado", "email": "${ .cliente.email }"}}}
+      ],
+      "end": true
+    },
+    {
+      "name": "RecusarPedido",
+      "type": "operation",
+      "actions": [
+        {"name": "notificarRecusa",
+         "functionRef": {"refName": "notificarCliente", "arguments": {"template": "recusado", "email": "${ .cliente.email }"}}}
+      ],
+      "end": true
+    }
+  ]
+}

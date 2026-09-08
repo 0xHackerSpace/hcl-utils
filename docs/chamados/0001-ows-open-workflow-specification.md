@@ -2,7 +2,7 @@
 
 ## Status
 
-Aberto. Aguardando escolha de estratégia.
+Aberto. Aguardando escolha de estratégia. Autoria em HCL é requisito.
 
 ## Origem
 
@@ -27,9 +27,10 @@ reaproveita:
 
 ## Objetivo
 
-Permitir escrever definições de workflow OWS em HCL e publicá-las como JSON ou
-YAML conformes, e validar definições já existentes em qualquer um dos três
-formatos.
+Escrever definições de workflow OWS **em HCL** e publicá-las como JSON ou YAML
+conformes, e validar definições já existentes nos três formatos. A autoria em
+HCL é requisito, não alternativa: as duas estratégias abaixo precisam entregar
+o mapeamento descrito na próxima seção.
 
 Fora de escopo: executar workflows. A especificação descreve um modelo de
 execução (instâncias, eventos, funções, retries, compensação); `hcl-utils`
@@ -60,15 +61,97 @@ Os schemas oficiais estão em `schema/` da branch `0.8.x`: `workflow.json`,
 `secrets.json`, `timeouts.json` e `errors.json`. Todos declaram
 `draft-07`, não Draft 2020-12.
 
+## Autoria em HCL
+
+Esta é a parte que as duas estratégias precisam resolver, e o que muda entre
+elas é onde o mapeamento mora, não se ele existe.
+
+### Forma pretendida
+
+```hcl
+id          = "greeting"
+specVersion = "0.8"
+name        = "Greeting Workflow"
+start       = "Greet"
+
+function "greetingFunction" {
+  operation = "file://myapis/greetingapis.json#greeting"
+}
+
+state "operation" "Greet" {
+  action "greet" {
+    functionRef {
+      refName   = "greetingFunction"
+      arguments = { name = "$${ .person.name }" }
+    }
+  }
+  end = true
+}
+```
+
+O alvo é a definição conforme:
+
+```json
+{
+  "id": "greeting", "specVersion": "0.8", "name": "Greeting Workflow",
+  "start": "Greet",
+  "functions": [
+    {"name": "greetingFunction", "operation": "file://myapis/greetingapis.json#greeting"}
+  ],
+  "states": [
+    {"type": "operation", "name": "Greet", "end": true,
+     "actions": [
+       {"name": "greet",
+        "functionRef": {"refName": "greetingFunction",
+                        "arguments": {"name": "${ .person.name }"}}}
+     ]}
+  ]
+}
+```
+
+### Regras de conversão
+
+| Construção HCL | OWS |
+| --- | --- |
+| `state "<tipo>" "<nome>"` | elemento de `states` com `type` e `name` |
+| `function "<nome>"` | elemento de `functions` com `name` |
+| `event`, `retry`, `error`, `auth` com um rótulo | elemento de `events`, `retries`, `errors`, `auth` com `name` |
+| `action "<nome>"` dentro de um estado | elemento de `actions` |
+| `branch "<nome>"`, `dataCondition "<nome>"`, `eventCondition "<nome>"` | `branches`, `dataConditions`, `eventConditions` |
+| `functionRef`, `eventRef`, `subFlowRef`, `transition`, `stateDataFilter`, `actionDataFilter`, `eventDataFilter`, `timeouts` sem rótulo | objeto único, não array |
+| `end = true` ou bloco `end { ... }` | `end` booleano ou objeto, conforme escrito |
+| `"$${ ... }"` | expressão `"${ ... }"` |
+
+### Dois pontos verificados na branch
+
+Rodando a CLI de `feat/go-port` sobre o exemplo acima:
+
+1. **A colisão de sintaxe é real e o escape resolve.** `${ }` é interpolação
+   em HCL e é também a forma das expressões OWS. Escrito sem escape, o parser
+   recusa o arquivo:
+
+   ```text
+   naked.hcl: line 2, column 12: Invalid expression: Expected the start of an
+   expression, but found an invalid expression token.
+   ```
+
+   Escrito como `"$${ .person.name }"`, o modelo canônico recebe a string
+   literal `${ .person.name }`, que é exatamente o que a OWS espera. O escape
+   precisa entrar na documentação e o caminho inverso (OWS para HCL) precisa
+   reescrever `${` como `$${`.
+
+2. **Todo bloco vira array no modelo canônico**, inclusive os que a OWS define
+   como objeto único: `functionRef` sai como
+   `[{"__is_block__": true, "__labels__": [], "refName": "..."}]`. Colapsar
+   array de um elemento para objeto exige saber, por campo, se a OWS espera
+   array ou objeto — é o núcleo do mapeamento e o que separa as estratégias.
+
 ## Atrito com o modelo atual
 
-1. **Draft.** As ADRs 0026 e 0028 fixam Draft 2020-12. Os schemas da OWS são
-   draft-07. `jsonschema/v6` compila os dois, mas a decisão registrada
-   precisa ser revista para aceitar o draft declarado em `$schema`.
-2. **Blocos versus arrays.** O modelo canônico representa blocos HCL com
-   `__is_block__` e `__labels__`. A OWS não tem blocos: `states`, `functions`
-   e `events` são arrays de objetos planos. Escrever workflow em HCL exige uma
-   regra de conversão de blocos rotulados para elementos de array.
+1. **Draft.** A ADR 0028 fixa Draft 2020-12. Os schemas da OWS são draft-07.
+   `jsonschema/v6` compila os dois, mas a decisão registrada precisa ser
+   revista para aceitar o draft declarado em `$schema`.
+2. **Blocos versus arrays.** Tratado na seção anterior.
 3. **Referências externas.** `functions: "http://host/defs.json"` é válido. Uma
    validação que resolva URIs sai do modelo atual, em que cada documento é
    lido e validado isoladamente do sistema de arquivos.
@@ -77,8 +160,7 @@ Os schemas oficiais estão em `schema/` da branch `0.8.x`: `workflow.json`,
 
 ## Estratégia A — OWS como formato de primeira classe
 
-Um pacote `internal/ows` com o modelo tipado da especificação e um formato de
-saída próprio.
+O mapeamento mora num modelo tipado da especificação.
 
 ### Como funciona
 
@@ -86,14 +168,12 @@ saída próprio.
    `Workflow`, `State` (com os 8 tipos), `Action`, `FunctionRef`, `EventRef`,
    `Retry`, `Transition`, `End`, `Timeouts`, `Error`, `Auth`. Campos
    poliformes viram tipos com `UnmarshalJSON`/`UnmarshalYAML` próprios
-   (`StringOrObject`, `InlineOrURI[T]`).
+   (`StringOrObject`, `InlineOrURI[T]`). Array ou objeto por campo é
+   consequência do tipo declarado.
 2. `internal/ows/decode.go` converte um `*canonical.Object` no modelo tipado e
    `encode.go` faz o caminho de volta, preservando a ordem dos `states`.
-3. `internal/ows/hcl.go` define a convenção de autoria em HCL: cada bloco
-   `state "operation" "MyState"` vira `{"type": "operation", "name":
-   "MyState", ...}` no array `states`; o mesmo vale para `function`, `event`,
-   `retry` e `error`. Atributos com `__expression__` viram a string
-   `${ ... }`.
+3. `internal/ows/hcl.go` aplica as regras da tabela acima nas duas direções,
+   incluindo o escape `$${`.
 4. `internal/ows/validate.go` aplica as regras que schema nenhum expressa:
    `id` XOR `key`; `start` aponta para um estado existente; nomes de estados
    únicos; toda `transition` e `compensatedBy` resolvem; exatamente um estado
@@ -106,8 +186,9 @@ saída próprio.
 ### Consequências
 
 Saída conforme por construção, diagnósticos que citam o campo da
-especificação (`$.states[2].transition: estado "Approve" não existe`) e uma
-base pronta para gerar HCL a partir de workflows já existentes.
+especificação (`$.states[2].transition: estado "Approve" não existe`) e o
+caminho inverso, de OWS para HCL, sai do mesmo modelo — útil para importar
+workflows que já existem em JSON.
 
 O custo é uma segunda representação a manter: entre 1.500 e 2.500 linhas de Go
 mais testes, e uma revisão do modelo a cada versão da especificação. Campos
@@ -116,15 +197,14 @@ poliformes exigem `Unmarshal` manual e são a maior fonte de bug.
 ### Esforço
 
 De 5 a 8 dias de trabalho, aproximadamente. O caminho crítico é o modelo dos
-8 estados e das definições relacionadas (3 a 4 dias); a convenção HCL e a CLI
+8 estados e das definições relacionadas (3 a 4 dias); o mapeamento HCL e a CLI
 levam de 1 a 2 dias; o resto é teste contra os exemplos da especificação.
 
 ---
 
-## Estratégia B — schemas oficiais embutidos e lint semântico
+## Estratégia B — schemas oficiais embutidos e mapeamento derivado
 
-Nenhum formato novo. A OWS entra como um schema conhecido do pipeline que já
-existe, mais uma camada fina de regras.
+O mapeamento mora nos schemas oficiais, não em código escrito à mão.
 
 ### Como funciona
 
@@ -134,59 +214,66 @@ existe, mais uma camada fina de regras.
    execução.
 2. `internal/schemas` passa a respeitar o `$schema` declarado no arquivo em
    vez de assumir Draft 2020-12, e ganha `LoadBuiltin("ows@0.8")`.
-3. `contract create --schema ows@0.8` passa a ser aceito: o nome reservado
-   resolve para o schema embutido em vez de um caminho em
-   `.hcl-utils/schemas/`.
-4. Um comando `hcl-utils ows validate --input <caminho>` roda o schema
-   embutido mais o lint semântico — as mesmas regras do item 4 da Estratégia
-   A, porém operando direto sobre `*canonical.Object`, sem modelo tipado
-   (aproximadamente 300 linhas).
-5. A conversão de HCL para OWS fica com o autor do documento: quem escreve em
-   HCL usa listas de objetos (`states = [{...}, {...}]`), não blocos. A
-   síntese continua sendo `synth --output-format json|yaml`.
+3. `internal/ows/mapping.go` percorre o documento canônico junto com o schema
+   compilado: o `type` de cada propriedade decide se um bloco vira elemento de
+   array ou objeto único, e o plural do campo vem do próprio schema. Só os
+   rótulos precisam de uma tabela escrita à mão — cerca de dez entradas
+   (`state` para `type` e `name`, `function`/`event`/`retry`/`error`/`auth`
+   para `name`, e assim por diante). O escape `$${` é tratado aqui.
+4. `hcl-utils ows validate --input <caminho>` roda o schema embutido mais o
+   lint semântico — as mesmas regras do item 4 da Estratégia A, porém direto
+   sobre `*canonical.Object`, sem modelo tipado (aproximadamente 300 linhas).
+5. `hcl-utils ows synth` publica JSON ou YAML conforme, aplicando o
+   mapeamento antes da escrita. O pipeline de contratos e addons continua
+   valendo.
 
 ### Consequências
 
 Cobertura de estrutura completa desde o primeiro dia, porque vem dos schemas
-oficiais, e atualizar para 0.9 é trocar arquivos embutidos. O pipeline de
-contratos e addons funciona sem alteração.
+oficiais, e atualizar para 0.9 é trocar arquivos embutidos: o mapeamento
+acompanha, já que é derivado deles. O contrato de saída atual não muda.
 
 Em troca, não há modelo tipado: os diagnósticos de estrutura têm a redação da
-biblioteca de schema, a autoria em HCL fica menos idiomática (listas de
-objetos em vez de blocos rotulados) e nada garante que a saída de um addon
-continue conforme, a menos que o contrato revalide.
+biblioteca de schema, e o caminho inverso (OWS para HCL) depende de percorrer
+o schema ao contrário, o que é possível mas menos direto do que em A.
 
 ### Esforço
 
-Cerca de 2 dias. Um dia para embutir e resolver os schemas mais o ajuste de
-draft em `internal/schemas`; um dia para o lint semântico e o comando.
+De 3 a 4 dias. Um dia para embutir e resolver os schemas mais o ajuste de
+draft em `internal/schemas`; um a dois dias para o mapeamento derivado; um dia
+para o lint semântico e o comando.
 
 ---
 
 ## Comparação
 
-| Critério | A: formato de primeira classe | B: schemas embutidos |
+| Critério | A: formato de primeira classe | B: mapeamento derivado do schema |
 | --- | --- | --- |
-| Esforço inicial | 5 a 8 dias | ~2 dias |
+| Esforço inicial | 5 a 8 dias | 3 a 4 dias |
+| Autoria em HCL | sim, pelo modelo tipado | sim, derivada dos schemas |
 | Cobertura de estrutura | o que for modelado | total, vinda dos schemas |
 | Regras semânticas | sim | sim |
-| Autoria em HCL | blocos rotulados | listas de objetos |
 | Saída conforme garantida | por construção | por validação |
+| Caminho inverso (OWS para HCL) | direto | possível, menos direto |
 | Custo por versão da spec | revisar o modelo | trocar arquivos |
-| Superfície nova de código | 1.500 a 2.500 linhas | ~400 linhas |
-| ADRs afetadas | 0002, 0007, 0026, 0028 | 0026, 0028 |
+| Superfície nova de código | 1.500 a 2.500 linhas | ~700 linhas |
+| ADRs afetadas | 0002, 0007, 0026, 0028 | 0002, 0026, 0028 |
 
 ## Recomendação
 
-Começar por B e manter A como evolução. B entrega validação conforme em dois
-dias, reaproveita contratos, schemas e addons sem alterar o contrato de saída,
-e o lint semântico que ela cria é exatamente o que A precisaria depois. A só
-se justifica quando existir demanda por autoria em HCL com blocos rotulados ou
-por converter workflows OWS existentes de volta para HCL.
+**B**, com **A** como evolução. Com autoria em HCL no escopo, as duas
+estratégias precisam do mesmo mapeamento; a diferença é que B o deriva dos
+schemas oficiais e paga só a tabela de rótulos, enquanto A o obtém de um
+modelo tipado que precisa ser reescrito a cada versão da especificação. B
+chega em três a quatro dias e o lint semântico que ela cria é exatamente o que
+A reaproveitaria. A passa à frente se importar workflows OWS existentes de
+volta para HCL virar requisito, ou se os diagnósticos da biblioteca de schema
+se mostrarem insuficientes na prática.
 
 ## Pendências antes de implementar
 
-- Confirmar se a autoria em HCL é requisito ou se validar JSON e YAML basta.
-- Decidir o comportamento diante de `functions`/`events`/`auth`/`retries` como
-  URI: falhar, ignorar ou resolver.
-- Decidir se `ows` vira formato de contrato ou apenas um schema reservado.
+- [x] Autoria em HCL é requisito — confirmado; o mapeamento está definido acima.
+- [ ] `functions`/`events`/`auth`/`retries` como URI: falhar, ignorar ou resolver?
+- [ ] `ows` vira formato de contrato ou apenas schema reservado?
+- [ ] Os rótulos de bloco são obrigatórios ou os campos `name`/`type` também
+      podem ser escritos como atributos comuns?
